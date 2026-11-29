@@ -17,4 +17,5 @@ apptainer exec --nv conda.sif python src/train.py \
     --res_dir storage/baseline \
     --num_workers $((SLURM_CPUS_PER_TASK - 1)) \
     --use_temp_calendar --use_temp_subsampling \
-    --use_class_balance_loss
+    --use_class_balance_loss \
+    --wandb --wandb_group baseline --wandbname run3
