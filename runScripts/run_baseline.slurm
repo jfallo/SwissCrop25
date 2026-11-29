@@ -14,8 +14,8 @@ cd $HOME/SwissCrop25
 export OMP_NUM_THREADS=1
 
 apptainer exec --nv conda.sif python src/train.py \
-    --res_dir storage/baseline \
+    --res_dir storage/baseline/run1 \
     --num_workers $((SLURM_CPUS_PER_TASK - 1)) \
     --use_temp_calendar --use_temp_subsampling \
     --use_class_balance_loss \
-    --wandb --wandb_group baseline --wandbname run3
+    --wandb --wandb_group baseline --wandbname run1
