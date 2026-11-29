@@ -28,6 +28,8 @@ parser.add_argument('--dropout', type= float, default= 0.1)
 parser.add_argument('--emb_dropout', type= float, default= 0.0)
 parser.add_argument('--pool', type= str, default= 'cls', choices= ['cls', 'mean'])
 parser.add_argument('--scale_dim', type= int, default= 4)
+parser.add_argument('--use_pe', action= 'store_true')
+parser.add_argument('--use_tpe', action= 'store_true')
 
 # data parameters
 parser.add_argument('--num_workers', type= int, default= 4)
@@ -45,13 +47,13 @@ parser.add_argument('--drop_overlay', action= 'store_true')
 parser.add_argument('--keep_invalid', action= 'store_true')
 parser.add_argument('--min_clear_frac', type= float, default= 0.0)
 parser.add_argument('--max_seq_len', type= int, default= 24)
-parser.add_argument('--use_temp_calendar', action= 'store_true')
 parser.add_argument('--use_temp_subsampling', action= 'store_true')
 parser.add_argument('--use_random_subsampling', action= 'store_true')
 parser.add_argument('--ignore_background', action= 'store_true',
                     help= "Ignore background class when computing evaluation metrics.")
 #parser.add_argument('--use_upsampling', action= 'store_true')
-parser.add_argument('--no_normalize_timestamps', action= 'store_true')
+parser.add_argument('--no_normalize_doy', action= 'store_true')
+parser.add_argument('--no_normalize_cgdd', action= 'store_true')
 
 # experiment parameters
 parser.add_argument('--res_dir', type= str, default= 'storage/')
@@ -91,22 +93,27 @@ parser.add_argument('--eval_only', action= 'store_true',
                     help= "Skip training, test res_dir/model.pth")
 
 
-def build_input(batch, device):
-    """
-    Builds batched input for TSViT from a dataset batch. Invalid observations are dropped.
-    
-    Returns:
-        torch.tensor: (B, T, 1, 1, C+1)
-    """
+def build_input(batch, device, use_pe, use_tpe):
+    """Builds batched input for TSViT from a dataset batch. Invalid observations are dropped."""
     mask = batch['mask']
     keep = mask.any(dim= 1)
     if not keep.any():
         return None, None
 
-    band_vals = batch['band_vals'][keep]    # (B, T, C)
-    timestamps = batch['timestamps'][keep]  # (B, T)
-
-    x = torch.cat([band_vals, timestamps.unsqueeze(-1)], dim= -1)[:, :, None, None, :]  # (B, T, 1, 1, C+1)
+    band_vals = batch['band_vals'][keep]
+    if use_pe and use_tpe:
+        doy = batch['doy'][keep]
+        cgdd = batch['cgdd'][keep]
+        x = torch.cat([band_vals, doy.unsqueeze(-1), cgdd.unsqueeze(-1)], dim= -1)[:, :, None, None, :]
+    elif use_pe:
+        doy = batch['doy'][keep]
+        x = torch.cat([band_vals, doy.unsqueeze(-1)], dim= -1)[:, :, None, None, :]
+    elif use_tpe:
+        cgdd = batch['cgdd'][keep]
+        x = torch.cat([band_vals, cgdd.unsqueeze(-1)], dim= -1)[:, :, None, None, :]
+    else:
+        x = band_vals[:, :, None, None, :]
+        
     y = batch['label'][keep]
 
     return x.to(device, non_blocking= True), y.to(device, non_blocking= True)
@@ -147,7 +154,7 @@ def evaluate(model, loader, class_weights, args, device, num_classes):
         if args.debug_steps and step >= args.debug_steps:
             break
         
-        x, y = build_input(batch, device)
+        x, y = build_input(batch, device, args.use_pe, args.use_tpe)
         if x is None:
             continue
         n_px = batch['n_px'][batch['mask'].any(dim= 1)].to(device)
@@ -187,7 +194,7 @@ def iterate(model, optimizer, scheduler, loader, class_weights, args, device, ep
         if step >= batches_per_epoch:
             break
 
-        x, y = build_input(batch, device)
+        x, y = build_input(batch, device, args.use_pe, args.use_tpe)
         if x is not None:
             logits = model(x)
             batch_loss = F.cross_entropy(logits, y, weight= class_weights)
@@ -267,15 +274,16 @@ def main():
         min_px= args.min_px, min_purity= args.min_purity,
         drop_overlay= args.drop_overlay, drop_invalid= not args.keep_invalid,
         min_clear_frac= args.min_clear_frac,
-        max_seq_len= args.max_seq_len, use_temp_calendar= args.use_temp_calendar,
+        max_seq_len= args.max_seq_len,
         use_temp_subsampling= args.use_temp_subsampling,
         use_random_subsampling= args.use_random_subsampling,
-        normalize_timestamps= not args.no_normalize_timestamps
+        normalize_doy= not args.no_normalize_doy,
+        normalize_cgdd= not args.no_normalize_cgdd
     )
     train_ds = ParcelDataset(args.cache_dir, args.train_years, training= True, **dataset_config)
-    norm_stats = dict(band_stats= train_ds.band_stats, time_stats= train_ds.time_stats)
+    norm_stats = dict(band_stats= train_ds.band_stats, doy_stats= train_ds.doy_stats, cgdd_stats= train_ds.cgdd_stats)
     with open(os.path.join(args.res_dir, 'norm_stats.json'), 'w') as f:
-        json.dump(norm_stats, f, default= lambda o: o.tolist())
+        json.dump(norm_stats, f, default= lambda x : x.tolist())
     val_ds  = ParcelDataset(args.cache_dir, args.val_years,  training= False, **norm_stats, **dataset_config)
     test_ds = ParcelDataset(args.cache_dir, args.test_years, training= False, **norm_stats, **dataset_config)
     num_classes = train_ds.num_classes
@@ -296,6 +304,7 @@ def main():
     # ------ Model ------------------------------------ #
     
     print("Building model...", flush= True)
+    num_time_channels = int(args.use_pe) + int(args.use_tpe)
     model_config = dict(
         img_res= args.img_res, patch_size= args.patch_size, 
         num_classes= num_classes, max_seq_len= args.max_seq_len,
@@ -303,7 +312,7 @@ def main():
         heads= args.heads, dim_head= args.dim_head,
         dropout= args.dropout, emb_dropout= args.emb_dropout, pool= args.pool,
         scale_dim= args.scale_dim,
-        num_channels= len(args.bands) + 1, 
+        num_channels= len(args.bands) + num_time_channels, num_time_channels= num_time_channels 
     )
     model = TSViT(model_config).to(device)
     print(f'Model parameters: {sum(p.numel() for p in model.parameters()):,}', flush= True)

@@ -1,10 +1,8 @@
 import torch
-from torch import nn, einsum
-import torch.nn.functional as F
-from einops import rearrange, repeat
+from torch import nn
+from einops import repeat
 from einops.layers.torch import Rearrange
 from .module import Attention, PreNorm, FeedForward
-import numpy as np
 
 
 class Transformer(nn.Module):
@@ -34,6 +32,7 @@ class TSViT(nn.Module):
         self.image_size = model_config['img_res']
         self.patch_size = model_config['patch_size']
         self.num_patches_1d = self.image_size//self.patch_size
+        self.num_time_channels = model_config['num_time_channels']
         self.num_classes = model_config['num_classes']
         self.num_frames = model_config['max_seq_len']
         self.dim = model_config['dim']
@@ -47,13 +46,14 @@ class TSViT(nn.Module):
         self.scale_dim = model_config['scale_dim']
         assert self.pool in {'cls', 'mean'}, 'pool type must be either cls (cls token) or mean (mean pooling)'
         num_patches = self.num_patches_1d ** 2
-        patch_dim = (model_config['num_channels'] - 1) * self.patch_size ** 2
+        patch_dim = (model_config['num_channels'] - model_config['num_time_channels']) * self.patch_size ** 2
         self.to_patch_embedding = nn.Sequential(
             Rearrange('b t c (h p1) (w p2) -> (b h w) t (p1 p2 c)', p1= self.patch_size, p2= self.patch_size),
             nn.Linear(patch_dim, self.dim),)
-        self.to_temporal_embedding_input = nn.Linear(1, self.dim)
-        nn.init.xavier_uniform_(self.to_temporal_embedding_input.weight)
-        nn.init.zeros_(self.to_temporal_embedding_input.bias)
+        if self.num_time_channels > 0:
+            self.to_temporal_embedding_input = nn.Linear(self.num_time_channels, self.dim)
+            nn.init.xavier_uniform_(self.to_temporal_embedding_input.weight)
+            nn.init.zeros_(self.to_temporal_embedding_input.bias)
         self.temporal_token = nn.Parameter(torch.randn(1, self.num_classes, self.dim))
         nn.init.normal_(self.temporal_token, std= 0.02)
         self.temporal_transformer = Transformer(self.dim, self.temporal_depth, self.heads, self.dim_head,
@@ -69,19 +69,23 @@ class TSViT(nn.Module):
             nn.Linear(self.dim, 1))
 
     def forward(self, x):
-                                              # [B, T, H, W, C+1] where last channel is time
-        x = x.permute(0, 1, 4, 2, 3)          # [B, T, C+1, H, W]
+                                              # [B, T, H, W, C+P]
+        x = x.permute(0, 1, 4, 2, 3)          # [B, T, C+P, H, W]
         B, T, C, H, W = x.shape
-        xt = x[:, :, -1, 0, 0].unsqueeze(-1)  # [B, T, 1]        timestamps
-        x = x[:, :, :-1]                      # [B, T, C, H, W]  band values
+
+        if self.num_time_channels > 0:
+            xt = x[:, :, -self.num_time_channels:, 0, 0]  # [B, T, P]        temporal values for positional encodings
+            x  = x[:, :, :-self.num_time_channels]        # [B, T, C, H, W]  band values
+        else:
+            xt = None
         
         # detect zero-padded timesteps before patch embedding
         is_real = x.abs().sum(dim= (2,3,4)) > 0  # (B, T)
         
-        temporal_pos_embedding = self.to_temporal_embedding_input(xt)  # [B, T, dim]
-        x = self.to_patch_embedding(x)                                 # [B*num_patches, T, dim]
+        x = self.to_patch_embedding(x)
         x = x.reshape(B, -1, T, self.dim)
-        x += temporal_pos_embedding.unsqueeze(1)
+        if xt is not None:
+            x += self.to_temporal_embedding_input(xt).unsqueeze(1)
         x = x.reshape(-1, T, self.dim)
         cls_temporal_tokens = repeat(self.temporal_token, '() N d -> b N d', b= B * self.num_patches_1d ** 2)
         x = torch.cat((cls_temporal_tokens, x), dim= 1)

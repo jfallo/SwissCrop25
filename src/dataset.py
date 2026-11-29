@@ -13,23 +13,25 @@ class ParcelDataset(Dataset):
         cache_dir, years, 
         acq_type= 'clear', bands= ('B02', 'B03', 'B04', 'B05', 'B06', 'B07', 'B08', 'B8A', 'B11', 'B12'), 
         temp_var= 'cgdd',
-        band_stats= None, time_stats= None,
+        doy_stats= None, cgdd_stats= None, band_stats= None,
         min_px= 1, min_purity= 0.0, drop_overlay= False, drop_invalid= True,
         min_clear_frac= 0.0,
-        max_seq_len= 24, use_temp_calendar= False,
+        max_seq_len= 24,
         use_temp_subsampling= False,  # sliding window when false
         use_random_subsampling= False,
-        normalize_timestamps= True,
-        seed= 42, training= False, verbose= False
+        normalize_doy= True, normalize_cgdd= True,
+        training= False
     ):
         self.cache_dir            = cache_dir
         self.years                = self._ensure_list(years)
         self.acq_type             = acq_type
         self.bands                = bands
         self.temp_var             = temp_var
+        self.doy_stats            = doy_stats
+        self.cgdd_stats           = cgdd_stats
         self.band_stats           = band_stats
-        self.time_stats           = time_stats
-        self.normalize_timestamps = normalize_timestamps
+        self.normalize_doy        = normalize_doy
+        self.normalize_cgdd       = normalize_cgdd
         # parcel filters
         self.min_px               = min_px
         self.min_purity           = min_purity
@@ -39,14 +41,11 @@ class ParcelDataset(Dataset):
         self.min_clear_frac       = min_clear_frac
         # time dimension setup
         self.max_seq_len          = max_seq_len
-        self.use_temp_calendar    = use_temp_calendar
         # sampling methods
         self.use_temp_subsampling   = use_temp_subsampling
         self.use_random_subsampling = use_random_subsampling
         # misc
-        self.seed                 = seed
         self.training             = training
-        self.verbose              = verbose
         self._handles             = {}  # references to open memory-mapped arrays
 
 
@@ -61,8 +60,10 @@ class ParcelDataset(Dataset):
         for band in bands:
             assert band in meta['bands'], f"Band {band} not in cached data."
         assert self.temp_var in meta['cl_data'], f"Temperature variable {self.temp_var} not in cached data."
-        if normalize_timestamps and time_stats is None and not training:
-            raise ValueError("normalize_timestamps=True requires time_stats (compute them on the training dataset).")
+        if normalize_doy and doy_stats is None and not training:
+            raise ValueError("normalize_doy=True requires doy_stats (compute them on the training dataset).")
+        if normalize_cgdd and cgdd_stats is None and not training:
+            raise ValueError("normalize_cgdd=True requires cgdd_stats (compute them on the training dataset).")
 
         self.num_classes = meta['labels']['num_classes']
         # band positions in band value arrays
@@ -123,11 +124,15 @@ class ParcelDataset(Dataset):
         
         if training:
             # compute normalization statistics
+            if normalize_doy and doy_stats is None:
+                self.doy_stats = self.compute_time_stats('doy')
+            if normalize_cgdd and cgdd_stats is None:
+                self.cgdd_stats = self.compute_time_stats('cgdd')
             if band_stats is None:
                 self.band_stats = self.compute_band_stats()
-            if normalize_timestamps and time_stats is None:
-                self.time_stats = self.compute_time_stats()
-        
+
+
+
 
     @staticmethod
     def _ensure_list(x):
@@ -239,46 +244,44 @@ class ParcelDataset(Dataset):
         row = y_parcels['rows'][p_idx]
         start, end = y_parcels['obs_starts'][row], y_parcels['obs_starts'][row + 1]
 
-        d_idx = data['d_idx'][start:end]
-        band_vals = data['band_vals'][start:end][:, self.band_locs]
-        n_px = y_parcels['n_pxs'][p_idx]
-        doy = data['doy'][start:end]
+        d_idx      = data['d_idx'][start:end]
+        cell_idx   = y_parcels['cell_idxs'][p_idx]
+        n_px       = y_parcels['n_pxs'][p_idx]
         n_clear_px = data['n_clear_px'][start:end]
         clear_frac = n_clear_px / np.maximum(n_px, 1)
-        cgdd = None
-        if self.use_temp_calendar or self.use_temp_subsampling:
-            cell_idx = y_parcels['cell_idxs'][p_idx]
-            cgdd = data['cl_table'][cell_idx, d_idx, self.temp_var_loc]
-
+        doy        = data['doy'][start:end]
+        cgdd       = data['cl_table'][cell_idx, d_idx, self.temp_var_loc]
+        band_vals  = data['band_vals'][start:end][:, self.band_locs]
+        
         # filter observations
         valid = self._check_obs_valid(clear_frac, n_clear_px)
         valid &= ~np.isnan(band_vals).any(axis= 1)
-        if cgdd is not None:
-            valid &= ~np.isnan(cgdd)
+        valid &= ~np.isnan(cgdd)
 
         # get observations
         obs, loc = self._get_obs(valid, cgdd, clear_frac)
 
-        if self.use_temp_calendar:
-            obs_timestamps = cgdd[obs]
-        else:
-            obs_timestamps = doy[obs]
-        obs_timestamps = obs_timestamps.astype(np.float32)
-        if self.normalize_timestamps and self.time_stats is not None:
-            obs_timestamps = (obs_timestamps - self.time_stats['mean']) / self.time_stats['std']
-        
-        obs_band_vals = band_vals[obs]
+        obs_doy = doy[obs].astype(np.float32)
+        if self.normalize_doy and self.doy_stats is not None:
+            obs_doy = (obs_doy - self.doy_stats['mean']) / self.doy_stats['std']
+        obs_cgdd = cgdd[obs].astype(np.float32)
+        if self.normalize_cgdd and self.cgdd_stats is not None:
+            obs_cgdd = (obs_cgdd - self.cgdd_stats['mean']) / self.cgdd_stats['std']
+        obs_band_vals = band_vals[obs].astype(np.float32)
         if self.band_stats is not None:
             obs_band_vals = (obs_band_vals - self.band_stats['means']) / self.band_stats['stds']
 
         # return selected observations
         T, C = self.max_seq_len, len(self.bands)
+
+        res_doy = np.zeros(T, dtype= np.float32)
+        res_doy[loc] = obs_doy
+
+        res_cgdd = np.zeros(T, dtype= np.float32)
+        res_cgdd[loc] = obs_cgdd
         
         res_band_vals = np.zeros((T, C), dtype= np.float32)
-        res_band_vals[loc] = obs_band_vals.astype(np.float32)
-
-        res_timestamps = np.zeros(T, dtype= np.float32)
-        res_timestamps[loc] = obs_timestamps.astype(np.float32)
+        res_band_vals[loc] = obs_band_vals
 
         mask = np.zeros(T, dtype= bool)
         mask[loc] = True
@@ -288,7 +291,8 @@ class ParcelDataset(Dataset):
             'parcel_id': y_parcels['ids'][p_idx],
             'label': torch.tensor(y_parcels['labels'][p_idx]),
             'n_px': torch.tensor(n_px),
-            'timestamps': torch.from_numpy(res_timestamps),
+            'doy': torch.from_numpy(res_doy),
+            'cgdd': torch.from_numpy(res_cgdd),
             'band_vals': torch.from_numpy(res_band_vals),
             'mask': torch.from_numpy(mask)
         }
@@ -353,12 +357,15 @@ class ParcelDataset(Dataset):
         return {'means': means.astype(np.float32), 'stds': stds.astype(np.float32), 'from_n_obs': n_obs}
 
     
-    def compute_time_stats(self, max_timestamps= 20_000, seed= 42):
+    def compute_time_stats(self, t_var, max_timestamps= 20_000, seed= 42):
         samples = np.random.default_rng(seed).choice(len(self), size= min(max_timestamps, len(self)), replace= False)
 
-        saved = (self.training, self.time_stats)
-        # set training and time_stats to sample raw values
-        self.training, self.time_stats = False, None
+        if t_var == 'doy':
+            saved = (self.training, self.doy_stats)
+            self.training, self.doy_stats = False, None
+        if t_var == 'cgdd':
+            saved = (self.training, self.cgdd_stats)
+            self.training, self.cgdd_stats = False, None
         try:
             s, ss, n_obs = 0, 0, 0
             for i in samples:
@@ -366,12 +373,15 @@ class ParcelDataset(Dataset):
                 
                 mask = item['mask'].numpy()
                 if mask.any():
-                    timestamps = item['timestamps'].numpy()[mask].astype(np.float64)
+                    timestamps = item[t_var].numpy()[mask].astype(np.float64)
                     s += timestamps.sum()
                     ss += (timestamps ** 2).sum()
                     n_obs += len(timestamps)
         finally:
-            self.training, self.time_stats = saved
+            if t_var == 'doy':
+                self.training, self.doy_stats = saved
+            if t_var == 'cgdd':
+                self.training, self.cgdd_stats = saved
 
         if n_obs == 0:
             raise RuntimeError("No valid observations found for computing time statistics.")
