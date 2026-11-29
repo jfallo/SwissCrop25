@@ -24,9 +24,7 @@ class Transformer(nn.Module):
 
 
 class TSViT(nn.Module):
-    """
-    Temporal-Spatial ViT for object classification.
-    """
+    """Temporal-Spatial ViT for object classification."""
     def __init__(self, model_config):
         super().__init__()
         self.image_size = model_config['img_res']
@@ -47,9 +45,14 @@ class TSViT(nn.Module):
         assert self.pool in {'cls', 'mean'}, 'pool type must be either cls (cls token) or mean (mean pooling)'
         num_patches = self.num_patches_1d ** 2
         patch_dim = (model_config['num_channels'] - model_config['num_time_channels']) * self.patch_size ** 2
+        
+        # patch encoder
         self.to_patch_embedding = nn.Sequential(
             Rearrange('b t c (h p1) (w p2) -> (b h w) t (p1 p2 c)', p1= self.patch_size, p2= self.patch_size),
-            nn.Linear(patch_dim, self.dim),)
+            nn.Linear(patch_dim, self.dim)
+        )
+        
+        # temporal encoder
         if self.num_time_channels > 0:
             self.to_temporal_embedding_input = nn.Linear(self.num_time_channels, self.dim)
             nn.init.xavier_uniform_(self.to_temporal_embedding_input.weight)
@@ -58,54 +61,88 @@ class TSViT(nn.Module):
         nn.init.normal_(self.temporal_token, std= 0.02)
         self.temporal_transformer = Transformer(self.dim, self.temporal_depth, self.heads, self.dim_head,
                                                 self.dim * self.scale_dim, self.dropout)
+        
+        # spatial encoder
         self.space_pos_embedding = nn.Parameter(torch.randn(1, num_patches, self.dim))
         nn.init.normal_(self.space_pos_embedding, std= 0.02)
         self.space_token = nn.Parameter(torch.randn(1, 1, self.dim))
         nn.init.normal_(self.space_token, std= 0.02)
-        self.space_transformer = Transformer(self.dim, self.spatial_depth, self.heads, self.dim_head, self.dim * self.scale_dim, self.dropout)
+        self.space_transformer = Transformer(self.dim, self.spatial_depth, self.heads, self.dim_head, 
+                                             self.dim * self.scale_dim, self.dropout)
+
+        # classification head
         self.dropout = nn.Dropout(self.emb_dropout)
-        self.mlp_head = nn.Sequential(
-            nn.LayerNorm(self.dim),
-            nn.Linear(self.dim, 1))
+        self.mlp_head = nn.Sequential(nn.LayerNorm(self.dim),
+                                      nn.Linear(self.dim, 1))
 
     def forward(self, x):
-                                              # [B, T, H, W, C+P]
-        x = x.permute(0, 1, 4, 2, 3)          # [B, T, C+P, H, W]
-        B, T, C, H, W = x.shape
+        B, T, H, W, C = x.shape
 
+        
+        # --- Preprocessing --------- #
+        
+        x = x.permute(0, 1, 4, 2, 3)  # [B, T, C+P, H, W]
+        
+        # separate spectral and temporal features
         if self.num_time_channels > 0:
-            xt = x[:, :, -self.num_time_channels:, 0, 0]  # [B, T, P]        temporal values for positional encodings
-            x  = x[:, :, :-self.num_time_channels]        # [B, T, C, H, W]  band values
+            xt = x[:, :, -self.num_time_channels:, 0, 0]  # [B, T, P]        temporal features
+            x  = x[:, :, :-self.num_time_channels]        # [B, T, C, H, W]  spectral features
         else:
             xt = None
         
         # detect zero-padded timesteps before patch embedding
         is_real = x.abs().sum(dim= (2,3,4)) > 0  # (B, T)
         
-        x = self.to_patch_embedding(x)
-        x = x.reshape(B, -1, T, self.dim)
+        # divide images into patches and project into embedding space
+        x = self.to_patch_embedding(x).reshape(B, -1, T, self.dim)  # [B, num_patches, T, dim]
+
+        
+        # --- Temporal Transformer --------- #
+        
+        # project temporal features into embedding space and add to patch embeddings
         if xt is not None:
-            x += self.to_temporal_embedding_input(xt).unsqueeze(1)
+            xt = self.to_temporal_embedding_input(xt).unsqueeze(1)   # [B, 1, T, dim]
+            x += xt
+        
+        # prepend global class tokens to each patch
         x = x.reshape(-1, T, self.dim)
-        cls_temporal_tokens = repeat(self.temporal_token, '() N d -> b N d', b= B * self.num_patches_1d ** 2)
+        cls_temporal_tokens = repeat(self.temporal_token, '() N d -> b N d', b= B * self.num_patches_1d**2)
         x = torch.cat((cls_temporal_tokens, x), dim= 1)
         
         # build key_padding_mask: False for class tokens, True where timestep is empty
         B_flat = B * self.num_patches_1d ** 2
-        is_real_flat = is_real.unsqueeze(1).expand(B, self.num_patches_1d ** 2, T).reshape(B_flat, T)
+        is_real_flat = is_real.unsqueeze(1).expand(B, self.num_patches_1d**2, T).reshape(B_flat, T)
         cls_visible = torch.zeros(B_flat, self.num_classes, dtype= torch.bool, device= x.device)
         key_padding_mask = torch.cat([cls_visible, ~is_real_flat], dim= 1).view(B_flat, 1, 1, -1)
+
+        # apply temporal transformer and retain class token representations
+        x = self.temporal_transformer(x, key_padding_mask= key_padding_mask)[:, :self.num_classes]
+
+
+        # --- Spatial Transformer --------- #
+                
+        # rearrange for class-wise patch features ([B*num_patches, num_classes, dim] -> [num_classes, B*num_patches, dim])
+        x = (x.reshape(B, self.num_patches_1d**2, self.num_classes, self.dim)
+              .permute(0, 2, 1, 3)
+              .reshape(B*self.num_classes, self.num_patches_1d**2, self.dim))
         
-        x = self.temporal_transformer(x, key_padding_mask= key_padding_mask)
-        x = x[:, :self.num_classes]
-        x = x.reshape(B, self.num_patches_1d**2, self.num_classes, self.dim).permute(0, 2, 1, 3).reshape(B*self.num_classes, self.num_patches_1d**2, self.dim)
+        # add spatial embeddings
         x += self.space_pos_embedding  #[:, :, :(n + 1)]
+        # apply dropout
         x = self.dropout(x)
+
+        # prepend local class tokens to each output class
         #cls_space_tokens = repeat(self.space_token, '() N d -> b N d', b= B * self.num_classes)
         #x = torch.cat((cls_space_tokens, x), dim= 1)
+        
+        # apply spatial transformer and extract class token representations
         x = self.space_transformer(x)[:, 0]
+
+
+        # --- Classifier --------- #
+
+        # make class predictions
         x = self.mlp_head(x.reshape(-1, self.dim))
         x = x.reshape(B, self.num_classes)
         
         return x
-    
