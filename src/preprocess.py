@@ -2,6 +2,7 @@ import argparse
 import os
 import json
 import tarfile
+import calendar
 
 import pandas as pd
 import numpy as np
@@ -10,7 +11,8 @@ import pyarrow.parquet as pq
 import pyarrow.compute as pc
 
 
-CL_DATA = ['cgdd', 'cgdd_seasonal']
+CL_KEYS = ['climate_cell_e_epsg2056', 'climate_cell_n_epsg2056']
+CL_DATA = ['gdd', 'cgdd', 'cgdd_seasonal']
 P_DATA = ['parcel_id', 'n_px', 'mean_purity', 'overlay_flag', 'cell_idx', 'label']
 
 
@@ -55,12 +57,10 @@ def map_lnf_codes_to_labels(label_sheet_file, label_col= 'Crop_Label'):
     return label_map, target_map, num_classes
 
 
-def generate_cgdd(year, window, cl, t_var= 'TabsD', t_base= 0.0, 
-                  keys= ('climate_cell_e_epsg2056', 'climate_cell_n_epsg2056')):
-    """Generate cumulative Growing Degree Day (CGDD) from daily climate data, aligned to MeteoSwiss 1 km grid for spatial climate analyses."""
-    keys = list(keys)
-    cl = cl.sort_values([*keys, 'date']).copy()
-    cell = [cl[k] for k in keys]
+def generate_gdd_vars(year, window, cl, t_var= 'TabsD', t_base= 0.0):
+    """Generate growing degree day variables from daily climate data, aligned to MeteoSwiss 1 km grid for spatial climate analyses."""
+    cl = cl.sort_values([*CL_KEYS, 'date']).copy()
+    cell = [cl[k] for k in CL_KEYS]
 
     # calculate GDD
     cl['gdd'] = (cl[t_var] - t_base).clip(lower= 0.0)
@@ -71,18 +71,17 @@ def generate_cgdd(year, window, cl, t_var= 'TabsD', t_base= 0.0,
     season = pd.Series(np.searchsorted(starts, cl['date'].to_numpy(dtype= 'datetime64[ns]'), side= 'right'), index= cl.index)
     cl['cgdd_seasonal'] = cl['gdd'].groupby([*cell, season]).cumsum()
     
-    return cl[[*keys, 'date', 'cgdd', 'cgdd_seasonal']]
+    return cl[[*CL_KEYS, 'date', 'gdd', 'cgdd', 'cgdd_seasonal']]
 
-def build_climate_lookup_table(cl, window, num_days, keys= ('climate_cell_e_epsg2056', 'climate_cell_n_epsg2056')):
+def build_climate_lookup_table(cl, window, num_days):
     """Build climate data lookup table by date and MeteoSwiss 1 km grid cell."""
-    keys = list(keys)
-    cl = cl.sort_values([*keys, 'date']).copy()
+    cl = cl.sort_values([*CL_KEYS, 'date']).copy()
 
     # index cells
-    cells = cl[keys].drop_duplicates().reset_index(drop= True)
+    cells = cl[CL_KEYS].drop_duplicates().reset_index(drop= True)
     cells['cell_idx'] = np.arange(len(cells))
     # map daily climate data to respective cells
-    cell_idx = cl.groupby(keys, sort= False).ngroup().to_numpy()
+    cell_idx = cl.groupby(CL_KEYS, sort= False).ngroup().to_numpy()
     # flag border cells (cells on the Swiss national border may have no climate data)
     cells['has_cl_data'] = np.bincount(cell_idx, weights= cl[CL_DATA].isna().any(axis= 1).to_numpy(),
                                        minlength= len(cells)) == 0
@@ -96,6 +95,36 @@ def build_climate_lookup_table(cl, window, num_days, keys= ('climate_cell_e_epsg
         tab[cell_idx, d_idx, i] = cl[cl_var].to_numpy(dtype= np.float32)
 
     return tab, cells
+
+def build_gdd_anomalies(args):
+    gdd_loc = CL_DATA.index('gdd')
+
+    def load_gdd(year):
+        gdd = np.load(os.path.join(args.cache_dir, str(year), 'cl_table.npy'), mmap_mode= 'r')[:, :, gdd_loc]
+        if calendar.isleap(year):
+            gdd = np.delete(gdd, (pd.Timestamp(f'{year}-02-29') - pd.Timestamp(f'{year - 1}-09-21')).days, axis= 1)
+        return gdd
+
+    ref = None
+    sums, counts = None, None
+    for year in args.years:
+        cells = pd.read_parquet(os.path.join(args.cache_dir, str(year), 'cells.parquet'))[CL_KEYS]
+        if ref is None:
+            ref = cells
+        else:
+            assert ref.equals(cells), "Cell indexes are not consistent across years."
+
+        gdd = load_gdd(year)
+        if sums is None:
+            sums, counts = np.zeros_like(gdd), np.zeros_like(gdd)
+        sums += gdd
+        counts += np.ones_like(gdd)
+
+    gdd_climatology = sums / counts
+
+    for year in args.years:
+        gdd_anom = load_gdd(year) - gdd_climatology
+        np.save(os.path.join(args.cache_dir, str(year), 'gdd_anom.npy'), gdd_anom)
 
 
 def process_obs_batch(b, kept_ids, window, num_days):
@@ -128,17 +157,16 @@ def load_and_cache_year(tar, year, args, target_map, acq_types, s2_bands):
     # ------ Daily climate data ------------------------------------ #
 
     # load climate_daily data in window
-    cl_keys = ('climate_cell_e_epsg2056', 'climate_cell_n_epsg2056')
     cl = pd.concat((
-        read_parquet_from_tar(tar, args.tar_root, f'climate_daily/{y}.parquet', columns= [*cl_keys, 'date', args.t_var]) 
+        read_parquet_from_tar(tar, args.tar_root, f'climate_daily/{y}.parquet', columns= [*CL_KEYS, 'date', args.t_var]) 
         for y in (year - 1, year)), ignore_index= True
     )
     cl['date'] = pd.to_datetime(cl['date'])
     cl = cl[(cl['date'] >= window[0]) & (cl['date'] <= window[1])]
 
     # generate CGDD
-    cgdd = generate_cgdd(year, window, cl[[*cl_keys, 'date', args.t_var]], args.t_var, args.t_base)
-    cl = cl.merge(cgdd, on= [*cl_keys, 'date'])
+    gdd_vars = generate_gdd_vars(year, window, cl[[*CL_KEYS, 'date', args.t_var]], args.t_var, args.t_base)
+    cl = cl.merge(gdd_vars, on= [*CL_KEYS, 'date'])
 
     # build and save climate lookup table
     cl_tab, cells = build_climate_lookup_table(cl, window, num_days)
@@ -150,7 +178,7 @@ def load_and_cache_year(tar, year, args, target_map, acq_types, s2_bands):
 
     p = read_parquet_from_tar(tar, args.tar_root, f'parcels/{year}.parquet')
     # merge cells for climate lookup
-    p = p.merge(cells, on= [*cl_keys], how= 'left', validate= 'm:1')
+    p = p.merge(cells, on= [*CL_KEYS], how= 'left', validate= 'm:1')
     assert p['cell_idx'].notna().all()
     # get labels
     p['label'] = p['lnf_code'].map(target_map).fillna(-1).astype(np.int32)
@@ -251,6 +279,8 @@ def main(args):
     with tarfile.open(args.tar, 'r') as tar:
         for year in args.years:
             load_and_cache_year(tar, year, args, target_map, acq_types, s2_bands)
+
+    build_gdd_anomalies(args)
 
     meta = {
         'years': args.years,
