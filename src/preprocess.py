@@ -100,7 +100,7 @@ def build_gdd_anomalies(args):
     gdd_loc = CL_DATA.index('gdd')
 
     def load_gdd(year):
-        gdd = np.load(os.path.join(args.cache_dir, str(year), 'cl_table.npy'), mmap_mode= 'r')[:, :, gdd_loc]
+        gdd = np.array(np.load(os.path.join(args.cache_dir, str(year), 'cl_table.npy'), mmap_mode= 'r')[:, :, gdd_loc], dtype= np.float32)
         if calendar.isleap(year):
             gdd = np.delete(gdd, (pd.Timestamp(f'{year}-02-29') - pd.Timestamp(f'{year - 1}-09-21')).days, axis= 1)
         return gdd
