@@ -215,3 +215,36 @@ class LCAttention(nn.Module):
         out = self.to_out(out)
         return out
 
+
+class GradientReversal(torch.autograd.Function):
+    @staticmethod
+    def forward(ctx, x, alpha):
+        ctx.alpha = alpha
+        return x.view_as(x)
+
+    @staticmethod
+    def backward(ctx, grad_output):
+        return -ctx.alpha * grad_output, None
+
+class GradientReversalLayer(nn.Module):
+    def __init__(self, alpha= 1.0):
+        super().__init__()
+        self.alpha = alpha
+
+    def forward(self, x):
+        return GradientReversal.apply(x, self.alpha)
+
+
+class Discriminator(nn.Module):
+    def __init__(self, dim, hidden_dim1, hidden_dim2, out_dim):
+        super().__init__()
+        self.net = nn.Sequential(
+            nn.Linear(dim, hidden_dim1),
+            nn.ReLU(),
+            nn.Linear(hidden_dim1, hidden_dim2),
+            nn.ReLU(),
+            nn.Linear(hidden_dim2, out_dim)
+        )
+
+    def forward(self, x):
+        return self.net(x)

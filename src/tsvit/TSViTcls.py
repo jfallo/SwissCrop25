@@ -2,7 +2,7 @@ import torch
 from torch import nn
 from einops import repeat
 from einops.layers.torch import Rearrange
-from .module import Attention, PreNorm, FeedForward
+from .module import Attention, PreNorm, FeedForward, GradientReversalLayer, Discriminator
 
 
 class Transformer(nn.Module):
@@ -45,6 +45,8 @@ class TSViT(nn.Module):
         assert self.pool in {'cls', 'mean'}, 'pool type must be either cls (cls token) or mean (mean pooling)'
         num_patches = self.num_patches_1d ** 2
         patch_dim = (model_config['num_channels'] - model_config['num_time_channels']) * self.patch_size ** 2
+        self.adversarial_head = model_config['adversarial_head']
+        self.f_dim = model_config['f_dim']
         
         # patch encoder
         self.to_patch_embedding = nn.Sequential(
@@ -75,6 +77,12 @@ class TSViT(nn.Module):
         self.mlp_head = nn.Sequential(nn.LayerNorm(self.dim),
                                       nn.Linear(self.dim, 1))
 
+        # discriminator
+        if self.adversarial_head and self.training:
+            self.grl = GradientReversalLayer()
+            self.discriminator = Discriminator(self.num_classes * self.dim, 256, 128, self.f_dim)
+        
+
     def forward(self, x):
         B, T, H, W, C = x.shape
 
@@ -102,7 +110,7 @@ class TSViT(nn.Module):
         # project temporal features into embedding space and add to patch embeddings
         if xt is not None:
             xt = self.to_temporal_embedding_input(xt).unsqueeze(1)   # [B, 1, T, dim]
-            x += xt
+            x  = x + xt
         
         # prepend global class tokens to each patch
         x = x.reshape(-1, T, self.dim)
@@ -119,6 +127,15 @@ class TSViT(nn.Module):
         x = self.temporal_transformer(x, key_padding_mask= key_padding_mask)[:, :self.num_classes]
 
 
+        # --- Adversarial Head --------- #
+
+        f = None
+        if self.adversarial_head:
+            z = (x.reshape(B, self.num_patches_1d**2, self.num_classes, self.dim)
+                  .mean(dim= 1).flatten(1))
+            f = self.discriminator(self.grl(z))
+
+
         # --- Spatial Transformer --------- #
                 
         # rearrange for class-wise patch features ([B*num_patches, num_classes, dim] -> [num_classes, B*num_patches, dim])
@@ -127,7 +144,7 @@ class TSViT(nn.Module):
               .reshape(B*self.num_classes, self.num_patches_1d**2, self.dim))
         
         # add spatial embeddings
-        x += self.space_pos_embedding  #[:, :, :(n + 1)]
+        x = x + self.space_pos_embedding  #[:, :, :(n + 1)]
         # apply dropout
         x = self.dropout(x)
 
@@ -139,10 +156,10 @@ class TSViT(nn.Module):
         x = self.space_transformer(x)[:, 0]
 
 
-        # --- Classifier --------- #
+        # --- Classification Head --------- #
 
         # make class predictions
         y = self.mlp_head(x.reshape(-1, self.dim))
         y = y.reshape(B, self.num_classes)
         
-        return y
+        return y, f
