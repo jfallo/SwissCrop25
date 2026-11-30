@@ -142,7 +142,7 @@ class TSViT(nn.Module):
         # --- Classifier --------- #
 
         # make class predictions
-        x = self.mlp_head(x.reshape(-1, self.dim))
-        x = x.reshape(B, self.num_classes)
+        y = self.mlp_head(x.reshape(-1, self.dim))
+        y = y.reshape(B, self.num_classes)
         
-        return x
+        return y
