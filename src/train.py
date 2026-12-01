@@ -10,6 +10,7 @@ import wandb
 
 from dataset import ParcelDataset
 from tsvit.TSViTcls import TSViT
+from utils import rank_N_contrast
 
 
 parser = argparse.ArgumentParser(description= "TSViT baseline for T3S crop mapping")
@@ -28,6 +29,8 @@ parser.add_argument('--dropout', type= float, default= 0.1)
 parser.add_argument('--emb_dropout', type= float, default= 0.0)
 parser.add_argument('--pool', type= str, default= 'cls', choices= ['cls', 'mean'])
 parser.add_argument('--scale_dim', type= int, default= 4)
+parser.add_argument('--adversarial_head', action= 'store_true')
+parser.add_argument('--f_dim', type= int, default= 64)
 parser.add_argument('--use_pe', action= 'store_true')
 parser.add_argument('--use_tpe', action= 'store_true')
 
@@ -77,6 +80,8 @@ parser.add_argument('--val_every', type= int, default= 1)
 parser.add_argument('--select_metric', type= str, default= 'mIoU', choices= ['OA', 'mIoU', 'mF1'])
 parser.add_argument('--use_class_balance_loss', action= 'store_true')
 parser.add_argument('--beta_class_balance', default= 0.9999, type= float)
+parser.add_argument('--minibatch_size', type= int, default= 10)
+parser.add_argument('--tau', type= float, default= 1.0)
 parser.add_argument('--wandb', action= 'store_true')
 parser.add_argument('--wandb_project', type= str, default= 'crop-mapping')
 parser.add_argument('--wandb_group', type= str, default= None)
@@ -115,8 +120,9 @@ def build_input(batch, device, use_pe, use_tpe):
         x = band_vals[:, :, None, None, :]
         
     y = batch['label'][keep]
+    gdd_anom = batch['gdd_anom'][keep]
 
-    return x.to(device, non_blocking= True), y.to(device, non_blocking= True)
+    return x.to(device, non_blocking= True), y.to(device, non_blocking= True), gdd_anom.to(device, non_blocking= True)
 
 
 def compute_metrics(confusion_matrix, ignore_background= False):
@@ -154,12 +160,12 @@ def evaluate(model, loader, class_weights, args, device, num_classes):
         if args.debug_steps and step >= args.debug_steps:
             break
         
-        x, y = build_input(batch, device, args.use_pe, args.use_tpe)
+        x, y, gdd_anom = build_input(batch, device, args.use_pe, args.use_tpe)
         if x is None:
             continue
         n_px = batch['n_px'][batch['mask'].any(dim= 1)].to(device)
         
-        logits = model(x)
+        logits, f = model(x)
         loss += F.cross_entropy(logits, y, weight= class_weights, reduction= 'sum')
 
         norm += class_weights[y].sum() if class_weights is not None else len(y)
@@ -194,10 +200,12 @@ def iterate(model, optimizer, scheduler, loader, class_weights, args, device, ep
         if step >= batches_per_epoch:
             break
 
-        x, y = build_input(batch, device, args.use_pe, args.use_tpe)
+        x, y, gdd_anom = build_input(batch, device, args.use_pe, args.use_tpe)
         if x is not None:
-            logits = model(x)
+            logits, f = model(x)
             batch_loss = F.cross_entropy(logits, y, weight= class_weights)
+            #batch_loss += rank_N_contrast(f, gdd_anom, args.minibatch_size, args.tau)
+            
             (batch_loss / args.accumulate_steps).backward()
             loss += batch_loss.detach()
             n += 1
@@ -312,6 +320,7 @@ def main():
         heads= args.heads, dim_head= args.dim_head,
         dropout= args.dropout, emb_dropout= args.emb_dropout, pool= args.pool,
         scale_dim= args.scale_dim,
+        adversarial_head= args.adversarial_head, f_dim= args.f_dim,
         num_channels= len(args.bands) + num_time_channels, num_time_channels= num_time_channels 
     )
     model = TSViT(model_config).to(device)
