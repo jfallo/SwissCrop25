@@ -3,7 +3,6 @@ import re
 import numpy as np
 import torch
 from torch.nn import functional as F
-from torch.utils import data
 
 np_str_obj_array_pattern = re.compile(r"[SaUO]")
 
@@ -73,25 +72,6 @@ def pad_collate(batch, pad_value=0):
 
 def get_ntrainparams(model):
     return sum(p.numel() for p in model.parameters() if p.requires_grad)
-
-
-def calculate_f1_score(preds, labels, num_classes, ignore_index):
-    from sklearn.metrics import f1_score
-    # Flatten predictions and labels
-    preds_flat = preds.cpu().numpy().flatten()
-    labels_flat = labels.cpu().numpy().flatten()
-
-    # Ignore specified index
-    valid_mask = labels_flat != ignore_index
-    preds_flat = preds_flat[valid_mask]
-    labels_flat = labels_flat[valid_mask]
-
-    if len(labels_flat) == 0:
-        return 0.0
-
-    # Compute F1 score with zero_division=0 to suppress warnings
-    return f1_score(labels_flat, preds_flat, average="macro", labels=np.arange(num_classes), zero_division=0)
-
 
 
 def compute_ece(confidences_list, correctness_list, ground_truths, ignore_index, num_bins=15):

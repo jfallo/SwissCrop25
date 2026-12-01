@@ -14,8 +14,8 @@ cd $HOME/SwissCrop25
 export OMP_NUM_THREADS=1
 
 apptainer exec --nv conda.sif python src/train.py \
-    --seed 42 --res_dir storage/cgdd_seasonal/std \
+    --seed 42 --res_dir storage/cgdd_seasonal/pe_cgdd \
     --num_workers $((SLURM_CPUS_PER_TASK - 1)) \
-    --temp_var cgdd_seasonal --use_tpe --use_temp_subsampling \
+    --use_te --use_tpe --use_temp_subsampling \
     --use_class_balance_loss \
-    --wandb --wandb_group cgdd_seasonal --wandb_name std
+    --wandb --wandb_group cgdd_seasonal --wandb_name cgdd_std_w_pe
