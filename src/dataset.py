@@ -83,9 +83,6 @@ class ParcelDataset(Dataset):
                 y_meta = json.load(f)
             assert y_meta['year'] == y, "Year mismatch."
 
-            leap = ((pd.Timestamp(f'{y}-02-29') - pd.Timestamp(y_meta['window'][0])).days
-                     if calendar.isleap(y) else None)
-
             # load parcels
             p = pd.read_parquet(os.path.join(y_dir, 'parcels.parquet'), columns= meta['p_data'])
             p_obs_starts = np.load(os.path.join(y_dir, 'observations/parcel_starts.npy'))
@@ -110,7 +107,6 @@ class ParcelDataset(Dataset):
                 'dir': y_dir,
                 'meta': y_meta,
                 'p': {
-                    'leap': leap,
                     'rows': rows,
                     'ids': p_ids,
                     'n_pxs': p_n_pxs,
@@ -258,6 +254,7 @@ class ParcelDataset(Dataset):
         doy        = data['doy'][start:end]
         cgdd       = data['cl_table'][cell_idx, d_idx, self.temp_var_loc]
         band_vals  = data['band_vals'][start:end][:, self.band_locs]
+        gdd_anom   = data['gdd_anom'][cell_idx, :].mean()
         
         # filter observations
         valid = self._check_obs_valid(clear_frac, n_clear_px)
@@ -277,13 +274,6 @@ class ParcelDataset(Dataset):
         if self.band_stats is not None:
             obs_band_vals = (obs_band_vals - self.band_stats['means']) / self.band_stats['stds']
 
-        d_obs = d_idx[obs]
-        leap = y_parcels['leap']
-        if leap is not None:
-            # gdd_anom has Feb 29 removed: shift later days, map Feb 29 itself to Feb 28
-            d_obs = np.where(d_obs == leap, leap - 1, d_obs - (d_obs > leap))
-        obs_gdd_anom = data['gdd_anom'][cell_idx, d_obs].astype(np.float32)
-
         # return selected observations
         T, C = self.max_seq_len, len(self.bands)
 
@@ -296,9 +286,6 @@ class ParcelDataset(Dataset):
         res_band_vals = np.zeros((T, C), dtype= np.float32)
         res_band_vals[loc] = obs_band_vals
 
-        res_gdd_anom = np.zeros(T, dtype= np.float32)
-        res_gdd_anom[loc] = obs_gdd_anom
-
         mask = np.zeros(T, dtype= bool)
         mask[loc] = True
 
@@ -310,7 +297,7 @@ class ParcelDataset(Dataset):
             'doy': torch.from_numpy(res_doy),
             'cgdd': torch.from_numpy(res_cgdd),
             'band_vals': torch.from_numpy(res_band_vals),
-            'gdd_anom': torch.from_numpy(res_gdd_anom),
+            'gdd_anom': torch.tensor(gdd_anom, dtype= torch.float32),
             'mask': torch.from_numpy(mask)
         }
 

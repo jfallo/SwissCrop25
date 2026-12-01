@@ -78,7 +78,7 @@ class TSViT(nn.Module):
                                       nn.Linear(self.dim, 1))
 
         # discriminator
-        if self.adversarial_head and self.training:
+        if self.adversarial_head:
             self.grl = GradientReversalLayer()
             self.discriminator = Discriminator(self.num_classes * self.dim, 256, 128, self.f_dim)
         
@@ -130,7 +130,7 @@ class TSViT(nn.Module):
         # --- Adversarial Head --------- #
 
         f = None
-        if self.adversarial_head:
+        if self.adversarial_head and self.training:
             z = (x.reshape(B, self.num_patches_1d**2, self.num_classes, self.dim)
                   .mean(dim= 1).flatten(1))
             f = self.discriminator(self.grl(z))

@@ -80,8 +80,8 @@ parser.add_argument('--val_every', type= int, default= 1)
 parser.add_argument('--select_metric', type= str, default= 'mIoU', choices= ['OA', 'mIoU', 'mF1'])
 parser.add_argument('--use_class_balance_loss', action= 'store_true')
 parser.add_argument('--beta_class_balance', default= 0.9999, type= float)
-parser.add_argument('--minibatch_size', type= int, default= 10)
-parser.add_argument('--tau', type= float, default= 1.0)
+parser.add_argument('--minibatch_size', type= int, default= 256)
+parser.add_argument('--tau', type= float, default= 0.1)
 parser.add_argument('--wandb', action= 'store_true')
 parser.add_argument('--wandb_project', type= str, default= 'crop-mapping')
 parser.add_argument('--wandb_group', type= str, default= None)
@@ -103,7 +103,7 @@ def build_input(batch, device, use_pe, use_tpe):
     mask = batch['mask']
     keep = mask.any(dim= 1)
     if not keep.any():
-        return None, None
+        return None, None, None
 
     band_vals = batch['band_vals'][keep]
     if use_pe and use_tpe:
@@ -204,7 +204,7 @@ def iterate(model, optimizer, scheduler, loader, class_weights, args, device, ep
         if x is not None:
             logits, f = model(x)
             batch_loss = F.cross_entropy(logits, y, weight= class_weights)
-            #batch_loss += rank_N_contrast(f, gdd_anom, args.minibatch_size, args.tau)
+            batch_loss += rank_N_contrast(f, gdd_anom, args.minibatch_size, args.tau)
             
             (batch_loss / args.accumulate_steps).backward()
             loss += batch_loss.detach()
