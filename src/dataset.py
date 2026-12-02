@@ -102,6 +102,10 @@ class ParcelDataset(Dataset):
             p_cell_idxs = p['cell_idx'].to_numpy(dtype= np.int64)
             p_labels = p['label'].to_numpy(dtype= np.int64)
 
+            gdd_anom = np.load(os.path.join(y_dir, 'gdd_anom.npy'), mmap_mode= 'r')
+            cell_avg_gdd_anom = np.asarray(gdd_anom.mean(axis= 1), dtype= np.float32)
+            p_gdd_anoms = cell_avg_gdd_anom[p_cell_idxs]
+
             # store year
             self.y_data.append({
                 'dir': y_dir,
@@ -112,7 +116,8 @@ class ParcelDataset(Dataset):
                     'n_pxs': p_n_pxs,
                     'cell_idxs': p_cell_idxs,
                     'labels': p_labels,
-                    'obs_starts': p_obs_starts
+                    'obs_starts': p_obs_starts,
+                    'gdd_anoms': p_gdd_anoms
                 }
             })
 
@@ -190,8 +195,7 @@ class ParcelDataset(Dataset):
                 'doy': np.load(os.path.join(y_obs_dir, 'doy.npy'), mmap_mode= 'r'),
                 'n_clear_px': np.load(os.path.join(y_obs_dir, 'n_clear_px.npy'), mmap_mode= 'r'),
                 'band_vals': np.load(os.path.join(y_obs_dir, f's2_bands_{self.acq_type}.npy'), mmap_mode= 'r'),
-                'cl_table': np.load(os.path.join(y_dir, 'cl_table.npy'), mmap_mode= 'r'),
-                'gdd_anom': np.load(os.path.join(y_dir, 'gdd_anom.npy'), mmap_mode= 'r')
+                'cl_table': np.load(os.path.join(y_dir, 'cl_table.npy'), mmap_mode= 'r')
             }
             
             self._handles[i] = h
@@ -254,7 +258,7 @@ class ParcelDataset(Dataset):
         doy        = data['doy'][start:end]
         cgdd       = data['cl_table'][cell_idx, d_idx, self.temp_var_loc]
         band_vals  = data['band_vals'][start:end][:, self.band_locs]
-        gdd_anom   = data['gdd_anom'][cell_idx, :].mean()
+        gdd_anom   = y_parcels['gdd_anoms'][p_idx]
         
         # filter observations
         valid = self._check_obs_valid(clear_frac, n_clear_px)
