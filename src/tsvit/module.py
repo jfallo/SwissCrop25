@@ -231,6 +231,9 @@ class GradientReversalLayer(nn.Module):
         super().__init__()
         self.alpha = alpha
 
+    def set_alpha(self, alpha): 
+        self.alpha = alpha
+
     def forward(self, x):
         return GradientReversal.apply(x, self.alpha)
 

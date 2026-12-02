@@ -13,6 +13,10 @@ from tsvit.TSViTcls import TSViT
 from utils import rank_N_contrast
 
 
+def dann_alpha(p, gamma= 10.0):
+    return 2.0 / (1.0 + math.exp(-gamma * p)) - 1.0
+
+
 parser = argparse.ArgumentParser(description= "TSViT baseline for T3S crop mapping")
 
 # model config
@@ -160,12 +164,12 @@ def evaluate(model, loader, class_weights, args, device, num_classes):
         if args.debug_steps and step >= args.debug_steps:
             break
         
-        x, y, gdd_anom = build_input(batch, device, args.use_pe, args.use_tpe)
+        x, y, _ = build_input(batch, device, args.use_pe, args.use_tpe)
         if x is None:
             continue
         n_px = batch['n_px'][batch['mask'].any(dim= 1)].to(device)
         
-        logits, f = model(x)
+        logits, _ = model(x)
         loss += F.cross_entropy(logits, y, weight= class_weights, reduction= 'sum')
 
         norm += class_weights[y].sum() if class_weights is not None else len(y)
@@ -173,7 +177,7 @@ def evaluate(model, loader, class_weights, args, device, num_classes):
         preds = logits.argmax(dim= 1)
         idxs = y * num_classes + preds
         
-        confusion_matrix += torch.bincount(idxs, minlength= num_classes**2)
+        confusion_matrix    += torch.bincount(idxs, minlength= num_classes**2)
         confusion_matrix_px += torch.bincount(idxs, weights= n_px, minlength= num_classes**2)
 
     confusion_matrix, confusion_matrix_px = (m.view(num_classes, num_classes).cpu().numpy() 
@@ -195,19 +199,27 @@ def iterate(model, optimizer, scheduler, loader, class_weights, args, device, ep
     model.train()
     optimizer.zero_grad()
     
-    loss, n, t0 = torch.zeros((), device= device), 0, time.time()
+    ce_loss, rnc_loss = torch.zeros((), device= device), torch.zeros((), device= device)
+    n, t0 = 0, time.time()
     for step, batch in enumerate(loader):
         if step >= batches_per_epoch:
             break
 
         x, y, gdd_anom = build_input(batch, device, args.use_pe, args.use_tpe)
         if x is not None:
+            if args.adversarial_head:
+                p = (epoch * batches_per_epoch + step) / (args.epochs * batches_per_epoch)
+                model.grl.set_alpha(dann_alpha(p))
+            
             logits, f = model(x)
-            batch_loss = F.cross_entropy(logits, y, weight= class_weights)
-            batch_loss += rank_N_contrast(f, gdd_anom, args.minibatch_size, args.tau)
+
+            ce = F.cross_entropy(logits, y, weight= class_weights)
+            rnc = rank_N_contrast(f, gdd_anom, args.minibatch_size, args.tau) if args.adversarial_head else torch.zeros_like(ce_loss)
+            batch_loss = ce + rnc
             
             (batch_loss / args.accumulate_steps).backward()
-            loss += batch_loss.detach()
+            ce_loss += ce.detach()
+            rnc_loss += rnc.detach()
             n += 1
 
         if (step + 1) % args.accumulate_steps == 0 or step + 1 == batches_per_epoch:
@@ -217,20 +229,22 @@ def iterate(model, optimizer, scheduler, loader, class_weights, args, device, ep
             optimizer.zero_grad()
 
         if (step + 1) % args.display_step == 0:
-            running_loss = float(loss) / max(n, 1)
+            running_ce_loss = float(ce_loss) / max(n, 1)
+            running_rnc_loss = float(rnc_loss) / max(n, 1)
             lr = scheduler.get_last_lr()[0]
             throughput = (step + 1) * args.batch_size / (time.time() - t0)
-            print(f'  epoch {epoch + 1} step {step + 1}/{batches_per_epoch} | loss {running_loss:.4f} | '
-                  f'lr {lr:.2e} | {throughput:,.0f} parcels/s', flush= True)
+            print(f'  epoch {epoch + 1} step {step + 1}/{batches_per_epoch} | ce loss {running_ce_loss:.4f} | '
+                  f'rnc loss {running_rnc_loss:.4f} | lr {lr:.2e} | {throughput:,.0f} parcels/s', flush= True)
             if args.wandb:
                 wandb.log({
                     'global_step': epoch * batches_per_epoch + step + 1,
-                    'train/loss': running_loss,
+                    'train/ce_loss': running_ce_loss,
+                    'train/rnc_loss': running_rnc_loss,
                     'train/lr': lr,
                     'train/throughput': throughput
                 })
     
-    return float(loss) / max(n, 1)
+    return float(ce_loss) / max(n, 1)
 
 
 def main():
@@ -441,5 +455,3 @@ def main():
 
 if __name__ == '__main__':
     main()
-
-# TODO: rerun same experiment with same seed and compare results
