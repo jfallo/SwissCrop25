@@ -18,8 +18,8 @@ class Transformer(nn.Module):
 
     def forward(self, x, key_padding_mask= None):
         for attn, ff in self.layers:
-            x = attn(x, key_padding_mask= key_padding_mask) * 0.1 + x
-            x = ff(x) * 0.1 + x
+            x = attn(x, key_padding_mask= key_padding_mask) + x
+            x = ff(x) + x
         return self.norm(x)
 
 
@@ -73,7 +73,7 @@ class TSViT(nn.Module):
                                              self.dim * self.scale_dim, self.dropout)
 
         # classification head
-        self.dropout = nn.Dropout(self.emb_dropout)
+        self.emb_drop = nn.Dropout(self.emb_dropout)
         self.mlp_head = nn.Sequential(nn.LayerNorm(self.dim),
                                       nn.Linear(self.dim, 1))
 
@@ -146,7 +146,7 @@ class TSViT(nn.Module):
         # add spatial embeddings
         x = x + self.space_pos_embedding  #[:, :, :(n + 1)]
         # apply dropout
-        x = self.dropout(x)
+        x = self.emb_drop(x)
 
         # prepend local class tokens to each output class
         #cls_space_tokens = repeat(self.space_token, '() N d -> b N d', b= B * self.num_classes)
