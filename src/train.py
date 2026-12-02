@@ -16,6 +16,11 @@ from utils import rank_N_contrast
 def dann_alpha(p, gamma= 10.0):
     return 2.0 / (1.0 + math.exp(-gamma * p)) - 1.0
 
+def cycle(loader):
+    while True:
+        for b in loader:
+            yield b
+
 
 parser = argparse.ArgumentParser(description= "TSViT baseline for T3S crop mapping")
 
@@ -41,9 +46,8 @@ parser.add_argument('--use_tpe', action= 'store_true')
 # data parameters
 parser.add_argument('--num_workers', type= int, default= 4)
 parser.add_argument('--cache_dir', type= str, default= 'data/cache')
-parser.add_argument('--train_years', type= int, nargs= '+', default= [2019, 2020, 2021, 2022, 2025])
-parser.add_argument('--val_years', type= int, nargs= '+', default= [2023])
-parser.add_argument('--test_years', type= int, nargs= '+', default= [2024])
+parser.add_argument('--source_years', type= int, nargs= '+', default= [2019, 2020, 2021, 2022, 2023, 2025])
+parser.add_argument('--target_year', type= int, default= 2024)
 parser.add_argument('--acq_type', type= str, default= 'clear', choices= ['clear', 'all'])
 parser.add_argument('--bands', type= str, nargs= '+', 
                     default= ['B02', 'B03', 'B04', 'B05', 'B06', 'B07', 'B08', 'B8A', 'B11', 'B12'])
@@ -80,8 +84,7 @@ parser.add_argument('--lr', type= float, default= 1e-3)
 parser.add_argument('--lr_start', type= float, default= 1e-4)
 parser.add_argument('--lr_end', type= float, default= 1e-7)
 parser.add_argument('--weight_decay', type= float, default= 0.05)
-parser.add_argument('--val_every', type= int, default= 1)
-parser.add_argument('--select_metric', type= str, default= 'mIoU', choices= ['OA', 'mIoU', 'mF1'])
+parser.add_argument('--eval_every', type= int, default= 1)
 parser.add_argument('--use_class_balance_loss', action= 'store_true')
 parser.add_argument('--beta_class_balance', default= 0.9999, type= float)
 parser.add_argument('--minibatch_size', type= int, default= 256)
@@ -151,7 +154,6 @@ def compute_metrics(confusion_matrix, ignore_background= False):
     return {'OA': oa, 'mIoU': float(iou[valid].mean()), 'mF1': float(f1[valid].mean())}
 
 
-# TODO: ignore background label in confusion matrix, save confusion matrix (weight by n_px to compare against paper?)
 @torch.no_grad()
 def evaluate(model, loader, class_weights, args, device, num_classes):
     model.eval()
@@ -195,7 +197,7 @@ def format_res(m):
               + f"OA_px {m['OA_px']:.2%} mIoU_px {m['mIoU_px']:.2%} mF1_px {m['mF1_px']:.2%}")
 
     
-def iterate(model, optimizer, scheduler, loader, class_weights, args, device, epoch, batches_per_epoch):
+def iterate(model, optimizer, scheduler, loader, target_iter, class_weights, args, device, epoch, batches_per_epoch):
     model.train()
     optimizer.zero_grad()
     
@@ -205,18 +207,23 @@ def iterate(model, optimizer, scheduler, loader, class_weights, args, device, ep
         if step >= batches_per_epoch:
             break
 
-        x, y, gdd_anom = build_input(batch, device, args.use_pe, args.use_tpe)
-        if x is not None:
+        x_s, y_s, gdd_anom_s = build_input(batch, device, args.use_pe, args.use_tpe)
+        if x_s is not None:
+            logits, f_s = model(x_s)
+            ce = F.cross_entropy(logits, y_s, weight= class_weights)
+
+            rnc = torch.zeros_like(ce)
             if args.adversarial_head:
                 p = (epoch * batches_per_epoch + step) / (args.epochs * batches_per_epoch)
                 model.grl.set_alpha(dann_alpha(p))
-            
-            logits, f = model(x)
 
-            ce = F.cross_entropy(logits, y, weight= class_weights)
-            rnc = rank_N_contrast(f, gdd_anom, args.minibatch_size, args.tau) if args.adversarial_head else torch.zeros_like(ce_loss)
+                x_t, _, gdd_anom_t = build_input(next(target_iter), device, args.use_pe, args.use_tpe)
+                if x_t is not None:
+                    _, f_t = model(x_t)
+                    f, gdd_anom = torch.cat([f_s, f_t]), torch.cat([gdd_anom_s, gdd_anom_t])
+                    rnc = rank_N_contrast(f, gdd_anom, args.minibatch_size, args.tau)
+                    
             batch_loss = ce + rnc
-            
             (batch_loss / args.accumulate_steps).backward()
             ce_loss += ce.detach()
             rnc_loss += rnc.detach()
@@ -261,7 +268,7 @@ def main():
     os.makedirs(args.res_dir, exist_ok= True)
     with open(os.path.join(args.res_dir, 'args.json'), 'w') as f:
         json.dump(vars(args), f, indent= 2)
-    print(f'train {args.train_years} | val {args.val_years} | test {args.test_years}', flush= True)
+    print(f'source {args.source_years} | target {args.target_year}', flush= True)
 
 
     # ------ Weights & Biases ------------------------------------ #
@@ -283,7 +290,7 @@ def main():
         wandb.define_metric('global_step')
         wandb.define_metric('train/*', step_metric= 'global_step')
         wandb.define_metric('epoch')
-        wandb.define_metric('val/*', step_metric= 'epoch')
+        wandb.define_metric('eval/*', step_metric= 'epoch')
         wandb.define_metric('train_epoch/*', step_metric= 'epoch')
 
 
@@ -302,15 +309,14 @@ def main():
         normalize_doy= not args.no_normalize_doy,
         normalize_cgdd= not args.no_normalize_cgdd
     )
-    train_ds = ParcelDataset(args.cache_dir, args.train_years, training= True, **dataset_config)
-    norm_stats = dict(band_stats= train_ds.band_stats, doy_stats= train_ds.doy_stats, cgdd_stats= train_ds.cgdd_stats)
+    source_ds = ParcelDataset(args.cache_dir, args.source_years, training= True, **dataset_config)
+    norm_stats = dict(band_stats= source_ds.band_stats, doy_stats= source_ds.doy_stats, cgdd_stats= source_ds.cgdd_stats)
     with open(os.path.join(args.res_dir, 'norm_stats.json'), 'w') as f:
         json.dump(norm_stats, f, default= lambda x : x.tolist())
-    val_ds  = ParcelDataset(args.cache_dir, args.val_years,  training= False, **norm_stats, **dataset_config)
-    test_ds = ParcelDataset(args.cache_dir, args.test_years, training= False, **norm_stats, **dataset_config)
-    num_classes = train_ds.num_classes
-    print(f'Parcels: train {len(train_ds):,} | val {len(val_ds):,}' + (f' | test {len(test_ds):,}' if test_ds else '')
-            + f' | classes {num_classes}', flush= True)
+    target_ds  = ParcelDataset(args.cache_dir, args.target_year,  training= True, **norm_stats, **dataset_config)
+    test_ds = ParcelDataset(args.cache_dir, args.target_year, training= False, **norm_stats, **dataset_config)
+    num_classes = source_ds.num_classes
+    print(f"Parcels: source {len(source_ds):,}, target {len(target_ds):,} | Classes: {num_classes}", flush= True)
 
     dataloader_config = dict(
         batch_size= args.batch_size, 
@@ -318,9 +324,11 @@ def main():
         persistent_workers= args.num_workers > 0,
         pin_memory= device.type == 'cuda'
     )
-    train_loader = DataLoader(train_ds, shuffle= True,  **dataloader_config)
-    val_loader   = DataLoader(val_ds,   shuffle= False, **dataloader_config)
-    test_loader  = DataLoader(test_ds,  shuffle= False, **dataloader_config)
+    source_loader = DataLoader(source_ds, shuffle= True,  **dataloader_config)
+    target_loader = DataLoader(target_ds, shuffle= True,  **dataloader_config)
+    test_loader   = DataLoader(test_ds,   shuffle= False, **dataloader_config)
+    
+    target_iter = cycle(target_loader)
 
 
     # ------ Model ------------------------------------ #
@@ -343,14 +351,14 @@ def main():
     if args.wandb:
         wandb.config.update({
             'n_params': sum(p.numel() for p in model.parameters()),
-            'n_train': len(train_ds),
-            'n_val': len(val_ds),
+            'n_source': len(source_ds),
+            'n_target': len(target_ds),
             'num_classes': num_classes
         }, allow_val_change= True)
 
-    class_weights = torch.tensor(train_ds.get_class_weights(args.beta_class_balance), device= device) if args.use_class_balance_loss else None
+    class_weights = torch.tensor(source_ds.get_class_weights(args.beta_class_balance), device= device, dtype= torch.float32) if args.use_class_balance_loss else None
     optimizer = torch.optim.AdamW(model.parameters(), lr= args.lr, weight_decay= args.weight_decay)
-    batches_per_epoch = min(len(train_loader), args.debug_steps) if args.debug_steps else len(train_loader)
+    batches_per_epoch = min(len(source_loader), args.debug_steps) if args.debug_steps else len(source_loader)
     total_steps = args.epochs * math.ceil(batches_per_epoch / args.accumulate_steps)
     warmup_steps = max(1, int(args.pct_start * total_steps))
     scheduler = torch.optim.lr_scheduler.SequentialLR(
@@ -371,14 +379,14 @@ def main():
         milestones= [warmup_steps],
     )
 
-    latest_path, best_path = os.path.join(args.res_dir, 'model_latest.pth'), os.path.join(args.res_dir, 'model_best.pth')
-    start_epoch, best, history = 0, -1.0, []
+    latest_path = os.path.join(args.res_dir, 'model_latest.pth')
+    start_epoch, history = 0, []
     if args.resume and os.path.exists(latest_path):
         ckpt = torch.load(latest_path, map_location= device)
         model.load_state_dict(ckpt['model'])
         optimizer.load_state_dict(ckpt['optimizer'])
         scheduler.load_state_dict(ckpt['scheduler'])
-        start_epoch, best, history = ckpt['epoch'] + 1, ckpt['best'], ckpt['history']
+        start_epoch, history = ckpt['epoch'] + 1, ckpt['history']
         print(f'resumed from epoch {start_epoch}', flush= True)
 
     
@@ -387,7 +395,7 @@ def main():
     if not args.eval_only:
         for epoch in range(start_epoch, args.epochs):
             t0 = time.time()
-            train_loss = iterate(model, optimizer, scheduler, train_loader, class_weights, 
+            train_loss = iterate(model, optimizer, scheduler, source_loader, target_iter, class_weights, 
                                  args, device, epoch, batches_per_epoch)
             
             print(f'epoch {epoch + 1}/{args.epochs} | train loss {train_loss:.4f} | {(time.time() - t0) / 60:.1f} min', flush= True)
@@ -398,49 +406,35 @@ def main():
                     'train_epoch/mins': (time.time() - t0) / 60
                 })
             
-            if (epoch + 1) % args.val_every == 0 or epoch + 1 == args.epochs:
-                val, _, _ = evaluate(model, val_loader, class_weights, args, device, num_classes)
+            if (epoch + 1) % args.eval_every == 0 or epoch + 1 == args.epochs:
+                eval, _, _ = evaluate(model, test_loader, class_weights, args, device, num_classes)
                 
-                history.append({'epoch': epoch + 1, 'train_loss': train_loss, **val})
-                print('  val: ' + format_res(val), flush= True)
-                
-                if val[args.select_metric] > best:
-                    best = val[args.select_metric]
-                    torch.save(model.state_dict(), best_path)
+                history.append({'epoch': epoch + 1, 'train_loss': train_loss, **eval})
+                print('  eval: ' + format_res(eval), flush= True)
 
                 if args.wandb:
-                    wandb.log({
-                        'epoch': epoch + 1,
-                        **{f'val/{k}': v for k, v in val.items()},
-                        f'val/best_{args.select_metric}': best
-                    })
+                    wandb.log({'epoch': epoch + 1,
+                         **{f'eval/{k}': v for k, v in eval.items()}})
 
             torch.save({'model': model.state_dict(), 'optimizer': optimizer.state_dict(),
-                        'scheduler': scheduler.state_dict(), 'epoch': epoch, 'best': best, 'history': history}, latest_path)
+                        'scheduler': scheduler.state_dict(), 'epoch': epoch, 'history': history}, latest_path)
 
 
-    # ------ Evaluate best model ------------------------------------ #
+    # ------ Evaluate final model ------------------------------------ #
 
-    model.load_state_dict(torch.load(best_path, map_location= device))
-    res = {'history': history, 'best_' + args.select_metric: best}
-    res['val'], val_cm, val_cm_px = evaluate(model, val_loader, class_weights, args, device, num_classes)
-    print('best model, val: ' + format_res(res['val']), flush= True)
-    np.save(os.path.join(args.res_dir, 'val_confusion_matrix.npy'), val_cm)
-    np.save(os.path.join(args.res_dir, 'val_confusion_matrix_px.npy'), val_cm_px)
-    if test_loader is not None:
-        res['test'], test_cm, test_cm_px = evaluate(model, test_loader, class_weights, args, device, num_classes)
-        np.save(os.path.join(args.res_dir, 'test_confusion_matrix.npy'), test_cm)
-        np.save(os.path.join(args.res_dir, 'test_confusion_matrix_px.npy'), test_cm_px)
-        print('best model, test: ' + format_res(res['test']), flush= True)
+    if args.eval_only:
+        model.load_state_dict(torch.load(latest_path, map_location= device)['model'])
+    res = {'history': history}
+    res['eval'], eval_cm, eval_cm_px = evaluate(model, test_loader, class_weights, args, device, num_classes)
+    np.save(os.path.join(args.res_dir, 'eval_confusion_matrix.npy'), eval_cm)
+    np.save(os.path.join(args.res_dir, 'eval_confusion_matrix_px.npy'), eval_cm_px)
+    print('final model, target: ' + format_res(res['eval']), flush= True)
     with open(os.path.join(args.res_dir, 'results.json'), 'w') as f:
         json.dump(res, f, indent= 2)
 
     if args.wandb:
-        for split in ('val', 'test'):
-            if split in res:
-                for k, v in res[split].items():
-                    wandb.summary[f'final/{split}/{k}'] = v
-        wandb.summary[f'best_val_{args.select_metric}'] = best
+        for k, v in res['eval'].items():
+            wandb.summary[f'final/eval/{k}'] = v
 
         artifact = wandb.Artifact(f'results-{wandb.run.id}', type= 'results')
         for f in os.listdir(args.res_dir):
