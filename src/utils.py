@@ -114,32 +114,24 @@ def compute_ece(confidences_list, correctness_list, ground_truths, ignore_index,
 def rank_N_contrast(f, g, batch_size, tau):
     N = f.shape[0]
     if N < 3:
-        return 
+        return f.sum() * 0.0
     if N > batch_size:
         sel = torch.randperm(N, device= f.device)[:batch_size]
         f, g, N = f[sel], g[sel], batch_size
 
-    # calculate contrastive terms
     f = F.normalize(f, dim= 1)
-    cos_sim = f @ f.T / tau
-    e = cos_sim.exp()
+    logits = f @ f.T / tau
 
-    # get gdd distances and determine closeness rankings
-    gdd_dists = (g[:, None] - g[None, :]).abs()
-    gdd_dists = gdd_dists.masked_fill(torch.eye(N, dtype= torch.bool, device= f.device),
-                                      -1.0)
-    gdd_dists_sorted, order = gdd_dists.sort(dim= 1)
+    dists = (g[:, None] - g[None, :]).abs().masked_fill(torch.eye(N, dtype= torch.bool, device= f.device), -1.0)
+    dists_sorted, order = dists.sort(dim= 1)
+    logits_sorted = logits.gather(1, order)
 
-    # sort contrastive terms by gdd rankings
-    e_sorted = e.gather(1, order)
-    # sum contrastive terms of samples at position j or greater in gdd rankings
-    suffix = e_sorted.flip(1).cumsum(1).flip(1)
-    # get sums, taking the first instance in gdd ties
-    denom = suffix.gather(1, torch.searchsorted(gdd_dists_sorted, gdd_dists_sorted))
+    # log of the suffix sum, stable at small tau
+    log_suffix = logits_sorted.flip(1).logcumsumexp(1).flip(1)
+    log_denom = log_suffix.gather(1, torch.searchsorted(dists_sorted, dists_sorted))
 
-    # sum over all terms
-    log_prob = cos_sim.gather(1, order) - denom.log()
-    valid = gdd_dists_sorted >= 0
+    log_prob = logits_sorted - log_denom
+    valid = dists_sorted >= 0
     loss = -(log_prob * valid).sum(1) / valid.sum(1)
-
+    
     return loss.mean()
