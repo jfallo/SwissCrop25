@@ -143,6 +143,7 @@ class TSViT(nn.Module):
             z = z[:, :self.num_classes]
             z = z.reshape(B, self.num_patches_1d**2, self.num_classes, self.dim).mean(dim= 1)
             z = self.mid_features_norm(self.grl(z)).flatten(1)
+            f = self.discriminator(z)
 
 
         # --- Spatial Transformer --------- #
