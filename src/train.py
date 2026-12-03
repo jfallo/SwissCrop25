@@ -30,7 +30,7 @@ parser.add_argument('--img_res', default= 1, type= int,
 parser.add_argument('--patch_size', default= 1, type=int,
                     help= "Spatial patch size.")
 parser.add_argument('--dim', type= int, default= 128)
-parser.add_argument('--temporal_depth', type= int, default= 4)
+parser.add_argument('--temporal_depth', type= int, default= 6)
 parser.add_argument('--spatial_depth', type= int, default= 0)
 parser.add_argument('--heads', type= int, default= 4)
 parser.add_argument('--dim_head', type= int, default= 32)
@@ -39,6 +39,7 @@ parser.add_argument('--emb_dropout', type= float, default= 0.0)
 parser.add_argument('--pool', type= str, default= 'cls', choices= ['cls', 'mean'])
 parser.add_argument('--scale_dim', type= int, default= 4)
 parser.add_argument('--adversarial_head', action= 'store_true')
+parser.add_argument('--mid_features_layer', type= int, default= None)
 parser.add_argument('--f_dim', type= int, default= 64)
 parser.add_argument('--use_pe', action= 'store_true')
 parser.add_argument('--use_tpe', action= 'store_true')
@@ -343,7 +344,7 @@ def main():
         heads= args.heads, dim_head= args.dim_head,
         dropout= args.dropout, emb_dropout= args.emb_dropout, pool= args.pool,
         scale_dim= args.scale_dim,
-        adversarial_head= args.adversarial_head, f_dim= args.f_dim,
+        adversarial_head= args.adversarial_head, mid_features_layer= args.mid_features_layer, f_dim= args.f_dim,
         num_channels= len(args.bands) + num_time_channels, num_time_channels= num_time_channels 
     )
     model = TSViT(model_config).to(device)

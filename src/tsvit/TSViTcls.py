@@ -16,11 +16,16 @@ class Transformer(nn.Module):
                 PreNorm(dim, FeedForward(dim, mlp_dim, dropout= dropout))
             ]))
 
-    def forward(self, x, key_padding_mask= None):
-        for attn, ff in self.layers:
-            x = attn(x, key_padding_mask= key_padding_mask) + x
-            x = ff(x) + x
-        return self.norm(x)
+    def forward(self, x, key_padding_mask= None, tap_at= None):
+        mid_features = None
+        for layer, (attn, ff) in enumerate(self.layers):
+            x = attn(x, key_padding_mask= key_padding_mask) * 0.1 + x
+            x = ff(x) * 0.1 + x
+            if tap_at is not None and layer + 1 == tap_at:
+                mid_features = x
+        x = self.norm(x)
+        
+        return (x, mid_features) if tap_at is not None else x
 
 
 class TSViT(nn.Module):
@@ -46,6 +51,7 @@ class TSViT(nn.Module):
         num_patches = self.num_patches_1d ** 2
         patch_dim = (model_config['num_channels'] - model_config['num_time_channels']) * self.patch_size ** 2
         self.adversarial_head = model_config['adversarial_head']
+        self.mid_features_layer = model_config.get('mid_features_layer', self.temporal_depth // 2)
         self.f_dim = model_config['f_dim']
         
         # patch encoder
@@ -79,6 +85,7 @@ class TSViT(nn.Module):
 
         # discriminator
         if self.adversarial_head:
+            self.mid_features_norm = nn.LayerNorm(self.dim)
             self.grl = GradientReversalLayer()
             self.discriminator = Discriminator(self.num_classes * self.dim, 256, 128, self.f_dim)
         
@@ -86,7 +93,6 @@ class TSViT(nn.Module):
     def forward(self, x):
         B, T, H, W, C = x.shape
 
-        
         # --- Preprocessing --------- #
         
         x = x.permute(0, 1, 4, 2, 3)  # [B, T, C+P, H, W]
@@ -123,17 +129,20 @@ class TSViT(nn.Module):
         cls_visible = torch.zeros(B_flat, self.num_classes, dtype= torch.bool, device= x.device)
         key_padding_mask = torch.cat([cls_visible, ~is_real_flat], dim= 1).view(B_flat, 1, 1, -1)
 
+        tap_layer = self.mid_features_layer if (self.adversarial_head and self.training) else None
         # apply temporal transformer and retain class token representations
-        x = self.temporal_transformer(x, key_padding_mask= key_padding_mask)[:, :self.num_classes]
+        out = self.temporal_transformer(x, key_padding_mask= key_padding_mask, tap_at= tap_layer)
+        x, z = out if tap_layer is not None else (out, None)
+        x = x[:, :self.num_classes]
 
 
         # --- Adversarial Head --------- #
 
         f = None
-        if self.adversarial_head and self.training:
-            z = (x.reshape(B, self.num_patches_1d**2, self.num_classes, self.dim)
-                  .mean(dim= 1).flatten(1))
-            f = self.discriminator(self.grl(z))
+        if z is not None:
+            z = z[:, :self.num_classes]
+            z = z.reshape(B, self.num_patches_1d**2, self.num_classes, self.dim).mean(dim= 1)
+            z = self.mid_features_norm(self.grl(z)).flatten(1)
 
 
         # --- Spatial Transformer --------- #
