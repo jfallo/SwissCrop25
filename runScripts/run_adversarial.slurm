@@ -14,9 +14,9 @@ cd $HOME/SwissCrop25
 export OMP_NUM_THREADS=1
 
 apptainer exec --nv conda.sif python src/train.py \
-    --seed 42 --res_dir storage/adversarial/std2 \
+    --seed 42 --res_dir storage/adversarial/mid \
     --num_workers $((SLURM_CPUS_PER_TASK - 1)) \
     --use_tpe --use_temp_subsampling \
     --use_class_balance_loss \
     --adversarial_head \
-    --wandb --wandb_group adversarial --wandb_name std2
+    --wandb --wandb_group adversarial --wandb_name mid
