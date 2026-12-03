@@ -87,7 +87,7 @@ parser.add_argument('--weight_decay', type= float, default= 0.05)
 parser.add_argument('--eval_every', type= int, default= 1)
 parser.add_argument('--use_class_balance_loss', action= 'store_true')
 parser.add_argument('--beta_class_balance', default= 0.9999, type= float)
-parser.add_argument('--minibatch_size', type= int, default= 256)
+parser.add_argument('--minibatch_size', type= int, default= 512)
 parser.add_argument('--tau', type= float, default= 0.1)
 parser.add_argument('--wandb', action= 'store_true')
 parser.add_argument('--wandb_project', type= str, default= 'crop-mapping')
@@ -207,6 +207,10 @@ def iterate(model, optimizer, scheduler, loader, target_iter, class_weights, arg
         if step >= batches_per_epoch:
             break
 
+        if args.adversarial_head:
+            p = (epoch * batches_per_epoch + step) / (args.epochs * batches_per_epoch)
+            model.grl.set_alpha(dann_alpha(p))
+
         x_s, y_s, gdd_anom_s = build_input(batch, device, args.use_pe, args.use_tpe)
         if x_s is not None:
             logits, f_s = model(x_s)
@@ -214,9 +218,6 @@ def iterate(model, optimizer, scheduler, loader, target_iter, class_weights, arg
 
             rnc = torch.zeros_like(ce)
             if args.adversarial_head:
-                p = (epoch * batches_per_epoch + step) / (args.epochs * batches_per_epoch)
-                model.grl.set_alpha(dann_alpha(p))
-
                 x_t, _, gdd_anom_t = build_input(next(target_iter), device, args.use_pe, args.use_tpe)
                 if x_t is not None:
                     _, f_t = model(x_t)
