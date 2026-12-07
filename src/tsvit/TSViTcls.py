@@ -50,9 +50,9 @@ class TSViT(nn.Module):
         assert self.pool in {'cls', 'mean'}, 'pool type must be either cls (cls token) or mean (mean pooling)'
         num_patches = self.num_patches_1d ** 2
         patch_dim = (model_config['num_channels'] - model_config['num_time_channels']) * self.patch_size ** 2
-        self.adversarial_head = model_config['adversarial_head']
+        self.adversarial_head = model_config.get('adversarial_head', False)
         self.mid_features_layer = model_config.get('mid_features_layer', self.temporal_depth // 2)
-        self.f_dim = model_config['f_dim']
+        self.f_dim = model_config.get('f_dim', 64)
         
         # patch encoder
         self.to_patch_embedding = nn.Sequential(
