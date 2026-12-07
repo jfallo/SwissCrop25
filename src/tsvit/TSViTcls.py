@@ -83,11 +83,11 @@ class TSViT(nn.Module):
         self.mlp_head = nn.Sequential(nn.LayerNorm(self.dim),
                                       nn.Linear(self.dim, 1))
 
-        # discriminator
+        # projector
         if self.adversarial_head:
             self.mid_features_norm = nn.LayerNorm(self.dim)
             self.grl = GradientReversalLayer()
-            self.discriminator = Discriminator(self.num_classes * self.dim, 256, 128, self.f_dim)
+            self.projector = Discriminator(self.num_classes * self.dim, 256, 128, self.f_dim)
         
 
     def forward(self, x):
@@ -143,7 +143,7 @@ class TSViT(nn.Module):
             z = z[:, :self.num_classes]
             z = z.reshape(B, self.num_patches_1d**2, self.num_classes, self.dim).mean(dim= 1)
             z = self.mid_features_norm(self.grl(z)).flatten(1)
-            f = self.discriminator(z)
+            f = self.projector(z)
 
 
         # --- Spatial Transformer --------- #
