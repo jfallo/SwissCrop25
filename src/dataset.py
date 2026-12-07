@@ -69,7 +69,8 @@ class ParcelDataset(Dataset):
         self.num_classes = meta['labels']['num_classes']
         # band positions in band value arrays
         self.band_locs = np.array([meta['bands'].index(band) for band in bands])
-        # temperature variable position in cell climate data array
+        # temperature variable positions in cell climate data array
+        self.cgdd_loc = meta['cl_data'].index('cgdd')
         self.temp_var_loc = meta['cl_data'].index(self.temp_var)
         
         # global indexing by (year, parcel)
@@ -212,7 +213,7 @@ class ParcelDataset(Dataset):
 
     def _T3S(self, idx, cgdd, clear_frac):
         """K equal-width bins over the parcel's own CGDD range, choosing the clearest observation per bin."""
-        K = self.max_seq_len 
+        K = self.max_seq_len
         lo, hi = cgdd[idx].min(), cgdd[idx].max()
         if hi > lo:
             bins = np.minimum(((cgdd[idx] - lo) / (hi - lo) * K).astype(np.int64), K-1)
@@ -256,7 +257,9 @@ class ParcelDataset(Dataset):
         n_clear_px = data['n_clear_px'][start:end]
         clear_frac = n_clear_px / np.maximum(n_px, 1)
         doy        = data['doy'][start:end]
-        cgdd       = data['cl_table'][cell_idx, d_idx, self.temp_var_loc]
+        cgdd       = data['cl_table'][cell_idx, d_idx, self.cgdd_loc]
+        if self.temp_var == 'cgdd_seasonal':
+            cgdd_seasonal = data['cl_table'][cell_idx, d_idx, self.temp_var_loc]
         band_vals  = data['band_vals'][start:end][:, self.band_locs]
         gdd_anom   = y_parcels['gdd_anoms'][p_idx]
         
@@ -264,6 +267,8 @@ class ParcelDataset(Dataset):
         valid = self._check_obs_valid(clear_frac, n_clear_px)
         valid &= ~np.isnan(band_vals).any(axis= 1)
         valid &= ~np.isnan(cgdd)
+        if self.temp_var == 'cgdd_seasonal':
+            valid &= ~np.isnan(cgdd_seasonal)
 
         # get observations
         obs, loc = self._get_obs(valid, cgdd, clear_frac)
@@ -271,7 +276,7 @@ class ParcelDataset(Dataset):
         obs_doy = doy[obs].astype(np.float32)
         if self.normalize_doy and self.doy_stats is not None:
             obs_doy = (obs_doy - self.doy_stats['mean']) / self.doy_stats['std']
-        obs_cgdd = cgdd[obs].astype(np.float32)
+        obs_cgdd = cgdd[obs].astype(np.float32) if self.temp_var == 'cgdd' else cgdd_seasonal[obs].astype(np.float32)
         if self.normalize_cgdd and self.cgdd_stats is not None:
             obs_cgdd = (obs_cgdd - self.cgdd_stats['mean']) / self.cgdd_stats['std']
         obs_band_vals = band_vals[obs].astype(np.float32)
