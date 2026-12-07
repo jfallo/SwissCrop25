@@ -1,0 +1,323 @@
+import argparse
+import os, json
+import time, math, random, uuid
+
+import numpy as np
+import torch
+import torch.nn.functional as F
+from torch.utils.data import DataLoader
+
+from dataset import ParcelDataset
+from tsvit.TSViTcls import TSViT
+
+from utils import compute_metrics
+from helpers import format_res
+
+
+
+
+parser = argparse.ArgumentParser(description= "TSViT baseline for T3S and TPE crop mapping")
+
+# model config
+parser.add_argument('--img_res', default= 1, type= int,
+                    help= "Image size.")
+parser.add_argument('--patch_size', default= 1, type=int,
+                    help= "Spatial patch size.")
+parser.add_argument('--dim', type= int, default= 128)
+parser.add_argument('--temporal_depth', type= int, default= 4)
+parser.add_argument('--spatial_depth', type= int, default= 0)
+parser.add_argument('--heads', type= int, default= 4)
+parser.add_argument('--dim_head', type= int, default= 32)
+parser.add_argument('--dropout', type= float, default= 0.1)
+parser.add_argument('--emb_dropout', type= float, default= 0.0)
+parser.add_argument('--pool', type= str, default= 'cls', choices= ['cls', 'mean'])
+parser.add_argument('--scale_dim', type= int, default= 4)
+parser.add_argument('--use_pe', action= 'store_true')
+parser.add_argument('--use_tpe', action= 'store_true')
+
+# data parameters
+parser.add_argument('--num_workers', type= int, default= 4)
+parser.add_argument('--cache_dir', type= str, default= 'data/cache')
+parser.add_argument('--train_years', type= int, nargs= '+', default= [2019, 2020, 2021, 2022, 2025])
+parser.add_argument('--val_year', type= int, default= 2023)
+parser.add_argument('--test_year', type= int, default= 2024)
+parser.add_argument('--acq_type', type= str, default= 'clear', choices= ['clear', 'all'])
+parser.add_argument('--bands', type= str, nargs= '+', 
+                    default= ['B02', 'B03', 'B04', 'B05', 'B06', 'B07', 'B08', 'B8A', 'B11', 'B12'])
+parser.add_argument('--temp_var', type= str, default= 'cgdd', choices= ['cgdd', 'cgdd_seasonal'])
+parser.add_argument('--min_px', type= int, default= 1)
+parser.add_argument('--min_purity', type= float, default= 0.0)
+parser.add_argument('--drop_overlay', action= 'store_true')
+parser.add_argument('--keep_invalid', action= 'store_true')
+parser.add_argument('--min_clear_frac', type= float, default= 0.0)
+parser.add_argument('--max_seq_len', type= int, default= 24)
+parser.add_argument('--use_temp_subsampling', action= 'store_true')
+parser.add_argument('--use_random_subsampling', action= 'store_true')
+parser.add_argument('--ignore_background', action= 'store_true',
+                    help= "Ignore background class when computing evaluation metrics.")
+#parser.add_argument('--use_upsampling', action= 'store_true')
+parser.add_argument('--no_normalize_doy', action= 'store_true')
+parser.add_argument('--no_normalize_cgdd', action= 'store_true')
+
+# experiment parameters
+parser.add_argument('--res_dir', type= str, default= 'storage/')
+parser.add_argument('--epochs', type= int, default= 10)
+parser.add_argument('--batch_size', type= int, default= 512, 
+                    help= "Parcels per GPU.")
+parser.add_argument('--accumulate_steps', type= int, default= 1)
+parser.add_argument('--grad_clip', type= float, default= 1.0)
+parser.add_argument('--pct_start', type= float, default= 0.05)
+parser.add_argument('--lr', type= float, default= 1e-3)
+parser.add_argument('--lr_start', type= float, default= 1e-4)
+parser.add_argument('--lr_end', type= float, default= 1e-7)
+parser.add_argument('--weight_decay', type= float, default= 0.05)
+parser.add_argument('--eval_every', type= int, default= 1)
+parser.add_argument('--use_class_balance_loss', action= 'store_true')
+parser.add_argument('--beta_class_balance', type= float, default= 0.9999)
+parser.add_argument('--min_delta', type= float, default= 0.0)
+parser.add_argument('--patience', type= int, default= 3)
+
+# misc parameters
+parser.add_argument('--rdm_seed', type= int, default= 6666)
+parser.add_argument('--seed', type= int, default= None)
+parser.add_argument('--device', type= str, default= 'cuda')
+parser.add_argument('--display_step', type= int, default= 500)
+parser.add_argument('--eval_only', action= 'store_true', 
+                    help= "Skip training.")
+
+
+
+
+def build_input(batch, device, use_pe, use_tpe):
+    """Builds batched input for TSViT from a dataset batch. Invalid observations are dropped."""
+    mask = batch['mask']
+    keep = mask.any(dim= 1)
+    if not keep.any():
+        return None, None
+
+    band_vals = batch['band_vals'][keep]
+    if use_pe and use_tpe:
+        doy = batch['doy'][keep]
+        cgdd = batch['cgdd'][keep]
+        x = torch.cat([band_vals, doy.unsqueeze(-1), cgdd.unsqueeze(-1)], dim= -1)[:, :, None, None, :]
+    elif use_pe:
+        doy = batch['doy'][keep]
+        x = torch.cat([band_vals, doy.unsqueeze(-1)], dim= -1)[:, :, None, None, :]
+    elif use_tpe:
+        cgdd = batch['cgdd'][keep]
+        x = torch.cat([band_vals, cgdd.unsqueeze(-1)], dim= -1)[:, :, None, None, :]
+    else:
+        x = band_vals[:, :, None, None, :]
+        
+    y = batch['label'][keep]
+
+    return x.to(device), y.to(device)
+
+
+@torch.no_grad()
+def evaluate(model, loader, class_weights, args, device, num_classes):
+    model.eval()
+
+    confusion_matrix    = torch.zeros(num_classes**2, dtype= torch.float64, device= device)
+    confusion_matrix_px = torch.zeros(num_classes**2, dtype= torch.float64, device= device)
+        
+    loss, norm = torch.zeros((), device= device), torch.zeros((), device= device)
+    for batch in loader:
+        x, y = build_input(batch, device, args.use_pe, args.use_tpe)
+        if x is None:
+            continue
+        n_px = batch['n_px'][batch['mask'].any(dim= 1)].to(device)
+        
+        logits, _ = model(x)
+        loss += F.cross_entropy(logits, y, weight= class_weights, reduction= 'sum')
+
+        norm += class_weights[y].sum() if class_weights is not None else len(y)
+
+        preds = logits.argmax(dim= 1)
+        idxs = y * num_classes + preds
+        
+        confusion_matrix    += torch.bincount(idxs, minlength= num_classes**2)
+        confusion_matrix_px += torch.bincount(idxs, weights= n_px, minlength= num_classes**2)
+
+    confusion_matrix, confusion_matrix_px = (m.view(num_classes, num_classes).cpu().numpy() 
+                                             for m in (confusion_matrix, confusion_matrix_px))
+    res = compute_metrics(confusion_matrix, args.ignore_background)
+    res.update({f'{k}_px': v for k, v in compute_metrics(confusion_matrix_px, args.ignore_background).items()})
+    res.update({'loss': float(loss / norm), 'n': int(confusion_matrix.sum())})
+
+    return res, confusion_matrix, confusion_matrix_px
+
+
+def iterate(model, optimizer, scheduler, loader, class_weights, args, device, epoch, batches_per_epoch):
+    model.train()
+    optimizer.zero_grad()
+    
+    loss  = torch.zeros((), device= device)
+    for step, batch in enumerate(loader):
+        x, y = build_input(batch, device, args.use_pe, args.use_tpe)
+        if x is not None:
+            logits, _ = model(x)
+            batch_loss = F.cross_entropy(logits, y, weight= class_weights)
+            
+            (batch_loss / args.accumulate_steps).backward()
+            loss += batch_loss.detach()
+
+        if (step + 1) % args.accumulate_steps == 0 or (step + 1) == batches_per_epoch:
+            torch.nn.utils.clip_grad_norm_(model.parameters(), args.grad_clip)
+            optimizer.step()
+            scheduler.step()
+            optimizer.zero_grad()
+
+        if (step + 1) % args.display_step == 0:
+            running_loss  = float(loss)  / (step + 1)
+            print(f'  epoch {epoch + 1} step {step + 1}/{batches_per_epoch} | loss {running_loss:.4f}')
+    
+    return float(loss) / (step + 1)
+
+
+def main():
+    args = parser.parse_args()
+
+    # set seed
+    seed = args.seed if args.seed is not None else args.rdm_seed
+    random.seed(seed)
+    np.random.seed(seed)
+    torch.manual_seed(seed)
+    # set device
+    device = torch.device(args.device)
+    
+    os.makedirs(args.res_dir, exist_ok= True)
+    with open(os.path.join(args.res_dir, 'args.json'), 'w') as f:
+        json.dump(vars(args), f, indent= 2)
+    print(f'train {args.train_years} | val {args.val_year} | test {args.test_year}')
+
+
+    # ------ Data ------------------------------------ #
+    
+    dataset_config = dict(acq_type= args.acq_type, 
+                          bands= tuple(args.bands),
+                          temp_var= args.temp_var,
+                          min_px= args.min_px, 
+                          min_purity= args.min_purity,
+                          drop_overlay= args.drop_overlay, 
+                          drop_invalid= not args.keep_invalid,
+                          min_clear_frac= args.min_clear_frac,
+                          max_seq_len= args.max_seq_len,
+                          use_temp_subsampling= args.use_temp_subsampling,
+                          use_random_subsampling= args.use_random_subsampling,
+                          normalize_doy= not args.no_normalize_doy,
+                          normalize_cgdd= not args.no_normalize_cgdd)
+    train_ds = ParcelDataset(args.cache_dir, args.train_years, training= True, **dataset_config)
+    norm_stats = dict(band_stats= train_ds.band_stats, doy_stats= train_ds.doy_stats, cgdd_stats= train_ds.cgdd_stats)
+    with open(os.path.join(args.res_dir, 'norm_stats.json'), 'w') as f:
+        json.dump(norm_stats, f, default= lambda x: x.tolist())
+    val_ds   = ParcelDataset(args.cache_dir, args.val_year,                   training= False, **norm_stats, **dataset_config)
+    test_ds  = ParcelDataset(args.cache_dir, args.test_year,                  training= False, **norm_stats, **dataset_config)
+
+    loader_config = dict(batch_size= args.batch_size, 
+                         num_workers= args.num_workers, 
+                         persistent_workers= args.num_workers > 0,
+                         pin_memory= device.type == 'cuda')
+    train_loader = DataLoader(train_ds, shuffle= True,  **loader_config)
+    val_loader    = DataLoader(val_ds,  shuffle= False, **loader_config)
+    test_loader   = DataLoader(test_ds, shuffle= False, **loader_config)
+    
+    num_classes = train_ds.num_classes
+
+
+    # ------ Model ------------------------------------ #
+    
+    num_time_channels = int(args.use_pe) + int(args.use_tpe)
+    model_config = dict(img_res= args.img_res, patch_size= args.patch_size, 
+                        num_classes= num_classes, max_seq_len= args.max_seq_len,
+                        dim= args.dim, temporal_depth= args.temporal_depth, spatial_depth= args.spatial_depth,
+                        heads= args.heads, dim_head= args.dim_head,
+                        dropout= args.dropout, emb_dropout= args.emb_dropout, pool= args.pool,
+                        scale_dim= args.scale_dim,
+                        num_channels= len(args.bands) + num_time_channels, num_time_channels= num_time_channels)
+    model = TSViT(model_config).to(device)
+    
+    class_weights = torch.tensor(train_ds.get_class_weights(args.beta_class_balance), device= device, dtype= torch.float32) if args.use_class_balance_loss else None
+    optimizer = torch.optim.AdamW(model.parameters(), lr= args.lr, weight_decay= args.weight_decay)
+    batches_per_epoch = len(train_loader)
+    total_steps = args.epochs * math.ceil(batches_per_epoch / args.accumulate_steps)
+    warmup_steps = max(1, int(args.pct_start * total_steps))
+    scheduler = torch.optim.lr_scheduler.SequentialLR(
+        optimizer,
+        schedulers= [
+            torch.optim.lr_scheduler.LinearLR(
+                optimizer,
+                start_factor= args.lr_start / args.lr, end_factor= 1.0,
+                total_iters= warmup_steps
+            ),
+            torch.optim.lr_scheduler.CosineAnnealingLR(
+                optimizer,
+                T_max= max(1, total_steps - warmup_steps),
+                eta_min= args.lr_end
+            ),
+        ],
+        milestones= [warmup_steps]
+    )
+
+    
+    # ------ Train ------------------------------------ #
+
+    latest_path = os.path.join(args.res_dir, 'model_latest.pth')
+    best_path = os.path.join(args.res_dir, 'model_best.pth')
+    if not args.eval_only and os.path.exists(best_path):
+        os.remove(best_path)
+    best_loss, best_epoch, bad = float('inf'), None, 0
+
+    history = []
+    if not args.eval_only:
+        for epoch in range(args.epochs):
+            t0 = time.time()
+            
+            train_loss = iterate(model, optimizer, scheduler, train_loader, class_weights, 
+                                 args, device, epoch, batches_per_epoch)
+            print(f'epoch {epoch + 1}/{args.epochs} | train loss {train_loss:.4f} | {(time.time() - t0) / 60:.1f} mins')
+            
+            early_stop = False
+            if (epoch + 1) % args.eval_every == 0 or epoch + 1 == args.epochs:
+                eval, _, _ = evaluate(model, val_loader, class_weights, args, device, num_classes)
+                history.append({'epoch': epoch + 1, 'train_loss': train_loss, **eval})
+                print('  eval: ' + format_res(eval))
+
+                if eval['loss'] < best_loss - args.min_delta:
+                    best_loss, best_epoch, bad = eval['loss'], epoch + 1, 0
+                    torch.save({'model': model.state_dict(), 'epoch': epoch + 1,
+                                'best_loss': best_loss, 'best_epoch': best_epoch}, best_path)
+                else:
+                    bad += 1
+                    if bad >= args.patience:
+                        print(f'Early stopping: no val improvement for {bad} evals (best epoch {best_epoch}, val loss {best_loss:.4f})')
+                        early_stop = True
+            
+            torch.save({'model': model.state_dict(), 
+                        'optimizer': optimizer.state_dict(), 'scheduler': scheduler.state_dict(), 
+                        'epoch': epoch, 'history': history,
+                        'best_loss': best_loss, 'best_epoch': best_epoch, 'bad': bad}, latest_path)
+            
+            if early_stop:
+                break
+
+
+    # ------ Evaluate final model ------------------------------------ #
+
+    final = torch.load(best_path, map_location= device) if os.path.exists(best_path) else torch.load(latest_path, map_location= device)
+    model.load_state_dict(final['model'])
+    best_loss, best_epoch = final['best_loss'], final['best_epoch']
+    
+    res = {'history': history, 'best_epoch': best_epoch, 'best_loss': best_loss}
+    res['eval'], confusion_matrix, confusion_matrix_px = evaluate(model, test_loader, class_weights, args, device, num_classes)
+    np.save(os.path.join(args.res_dir, 'confusion_matrix.npy'),    confusion_matrix)
+    np.save(os.path.join(args.res_dir, 'confusion_matrix_px.npy'), confusion_matrix_px)
+    print('final model, target: ' + format_res(res['eval']))
+    with open(os.path.join(args.res_dir, 'results.json'), 'w') as f:
+        json.dump(res, f, indent= 2)
+
+
+
+
+if __name__ == '__main__':
+    main()
