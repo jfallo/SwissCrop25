@@ -135,3 +135,25 @@ def rank_N_contrast(f, g, batch_size, tau):
     loss = -(log_prob * valid).sum(1) / valid.sum(1)
     
     return loss.mean()
+
+
+def compute_metrics(confusion_matrix, ignore_background= False):
+    """Confusion matrix (rows = true, cols = predicted) for OA, mIoU, mF1."""
+    confusion_matrix = confusion_matrix.copy()
+    if ignore_background:
+        confusion_matrix[0, :] = 0
+    
+    tp = np.diag(confusion_matrix)
+    fp = confusion_matrix.sum(axis= 0) - tp
+    fn = confusion_matrix.sum(axis= 1) - tp
+    support = confusion_matrix.sum(axis= 1)
+
+    valid = support > 0
+    if not valid.any():
+        return {'OA': 0.0, 'mIoU': 0.0, 'mF1': 0.0}
+    
+    oa = float(tp[valid].sum() / support[valid].sum())
+    iou = tp / np.maximum(tp + fp + fn, 1e-8)
+    f1 = 2 * tp / np.maximum(2 * tp + fp + fn, 1e-8)
+    
+    return {'OA': oa, 'mIoU': float(iou[valid].mean()), 'mF1': float(f1[valid].mean())}
