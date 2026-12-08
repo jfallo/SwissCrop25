@@ -11,7 +11,7 @@ from dataset import ParcelDataset
 from tsvit.TSViTcls import TSViT
 
 from utils import rank_N_contrast, compute_metrics
-from helpers import dann_alpha, cycle, format_res
+from helpers import dann_alpha, cycle, format_res, save_best, save_latest, load_final
 
 
 
@@ -64,7 +64,7 @@ parser.add_argument('--no_normalize_cgdd', action= 'store_true')
 
 # experiment parameters
 parser.add_argument('--res_dir', type= str, default= 'storage/')
-parser.add_argument('--epochs', type= int, default= 10)
+parser.add_argument('--epochs', type= int, default= 15)
 parser.add_argument('--batch_size', type= int, default= 512, 
                     help= "Parcels per GPU.")
 parser.add_argument('--accumulate_steps', type= int, default= 1)
@@ -200,14 +200,11 @@ def iterate(model, optimizer, scheduler, loader, target_iter, class_weights, arg
 
 def main():
     args = parser.parse_args()
-
-    # set seed
+    device = torch.device(args.device)
     seed = args.seed if args.seed is not None else args.rdm_seed
     random.seed(seed)
     np.random.seed(seed)
     torch.manual_seed(seed)
-    # set device
-    device = torch.device(args.device)
     
     os.makedirs(args.res_dir, exist_ok= True)
     with open(os.path.join(args.res_dir, 'args.json'), 'w') as f:
@@ -235,8 +232,8 @@ def main():
     with open(os.path.join(args.res_dir, 'norm_stats.json'), 'w') as f:
         json.dump(norm_stats, f, default= lambda x: x.tolist())
     target_ds = ParcelDataset(args.cache_dir, [args.val_year, args.test_year], training= True,  **norm_stats, **dataset_config)
-    val_ds    = ParcelDataset(args.cache_dir, args.val_year,                   training= False, **norm_stats, **dataset_config)
-    test_ds   = ParcelDataset(args.cache_dir, args.test_year,                  training= False, **norm_stats, **dataset_config)
+    val_ds    = ParcelDataset(args.cache_dir, args.val_year,  training= False, **norm_stats, **dataset_config)
+    test_ds   = ParcelDataset(args.cache_dir, args.test_year, training= False, **norm_stats, **dataset_config)
 
     loader_config = dict(batch_size= args.batch_size, 
                          num_workers= args.num_workers, 
@@ -291,21 +288,23 @@ def main():
     # ------ Train ------------------------------------ #
 
     latest_path = os.path.join(args.res_dir, 'model_latest.pth')
-    best_path = os.path.join(args.res_dir, 'model_best.pth')
+    best_path   = os.path.join(args.res_dir, 'model_best.pth')
     if not args.eval_only and os.path.exists(best_path):
         os.remove(best_path)
     best_loss, best_epoch, bad = float('inf'), None, 0
 
     history = []
     if not args.eval_only:
+        early_stop = False
         for epoch in range(args.epochs):
-            t0 = time.time()
+            if early_stop:
+                break
             
+            t0 = time.time()
             train_loss = iterate(model, optimizer, scheduler, source_loader, target_iter, class_weights, 
                                  args, device, epoch, batches_per_epoch)
             print(f'epoch {epoch + 1}/{args.epochs} | train loss {train_loss:.4f} | {(time.time() - t0) / 60:.1f} mins')
             
-            early_stop = False
             if (epoch + 1) % args.eval_every == 0 or epoch + 1 == args.epochs:
                 eval, _, _ = evaluate(model, val_loader, class_weights, args, device, num_classes)
                 history.append({'epoch': epoch + 1, 'train_loss': train_loss, **eval})
@@ -313,29 +312,21 @@ def main():
 
                 if eval['loss'] < best_loss - args.min_delta:
                     best_loss, best_epoch, bad = eval['loss'], epoch + 1, 0
-                    torch.save({'model': model.state_dict(), 'epoch': epoch + 1,
-                                'best_loss': best_loss, 'best_epoch': best_epoch}, best_path)
+                    save_best(best_path, model, epoch, best_loss, best_epoch)
                 else:
                     bad += 1
                     if bad >= args.patience:
-                        print(f'Early stopping: no val improvement for {bad} evals (best epoch {best_epoch}, val loss {best_loss:.4f})')
+                        print(f"Early stopping: no val improvement for {bad} evals (best epoch {best_epoch}, val loss {best_loss:.4f}).")
                         early_stop = True
             
-            torch.save({'model': model.state_dict(), 
-                        'optimizer': optimizer.state_dict(), 'scheduler': scheduler.state_dict(), 
-                        'epoch': epoch, 'history': history,
-                        'best_loss': best_loss, 'best_epoch': best_epoch, 'bad': bad}, latest_path)
-            
-            if early_stop:
-                break
+            save_latest(latest_path, model, optimizer, scheduler, epoch, history, best_loss, best_epoch, bad)
 
 
     # ------ Evaluate final model ------------------------------------ #
 
-    final = torch.load(best_path, map_location= device) if os.path.exists(best_path) else torch.load(latest_path, map_location= device)
-    model.load_state_dict(final['model'])
-    best_loss, best_epoch = final['best_loss'], final['best_epoch']
-    
+    final_path = best_path if os.path.exists(best_path) else latest_path
+    best_loss, best_epoch = load_final(final_path, model, device)
+        
     res = {'history': history, 'best_epoch': best_epoch, 'best_loss': best_loss}
     res['eval'], confusion_matrix, confusion_matrix_px = evaluate(model, test_loader, class_weights, args, device, num_classes)
     np.save(os.path.join(args.res_dir, 'confusion_matrix.npy'),    confusion_matrix)

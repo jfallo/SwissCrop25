@@ -1,12 +1,12 @@
 #!/usr/bin/bash -l
 
 #SBATCH --job-name=run_encodings
-#SBATCH --time=0-04:00:00
+#SBATCH --time=0-02:00:00
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=8
 #SBATCH --mem=64G
 #SBATCH --gpus=1
-#SBATCH --array=0-4
+#SBATCH --array=0-14
 #SBATCH --output=logs/%x_%A_%a.out
 
 module load apptainer
@@ -14,12 +14,16 @@ module load apptainer
 cd $HOME/SwissCrop25
 export OMP_NUM_THREADS=1
 
+SEEDS=(42 43 44)
 CONFIGS=("doy:--use_pe" "cgdd:--use_tpe" "doy_cgdd:--use_pe --use_tpe"
          "cgdd_seasonal:--temp_var cgdd_seasonal --use_tpe"
          "doy_cgdd_seasonal:--temp_var cgdd_seasonal --use_pe --use_tpe")
-IFS=: read -r NAME FLAGS <<< "${CONFIGS[$SLURM_ARRAY_TASK_ID]}"
+
+SEED=${SEEDS[$((SLURM_ARRAY_TASK_ID / ${#CONFIGS[@]}))]}
+IFS=: read -r NAME FLAGS <<< "${CONFIGS[$((SLURM_ARRAY_TASK_ID % ${#CONFIGS[@]}))]}"
+
 apptainer exec --nv conda.sif python src/train_supervised.py \
-    --seed 42 --res_dir storage/encodings/$NAME \
+    --seed $SEED --res_dir storage/encodings/$NAME/seed$SEED \
     --num_workers $((SLURM_CPUS_PER_TASK - 1)) \
     --use_temp_subsampling $FLAGS \
     --use_class_balance_loss
