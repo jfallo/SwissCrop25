@@ -29,6 +29,7 @@ data/*.npy
 data/**/*.npy
 data/*.json
 data/**/*.json
+*.tex
 
 # Jupyter
 .ipynb_checkpoints/
@@ -62,10 +63,6 @@ results/
 # slurm logs
 slurm-*.out
 slurm-output/
-
-# misc internal files
-texput.log
-generate_tile_index.py
 
 # scratch work
 scratch/
