@@ -1,28 +1,7 @@
-import argparse
-import glob
-import json
-import os
-import statistics
+import argparse, os, json, glob
 from collections import defaultdict
 
-# key, label, precision, scale, higher_is_better
-COLS = [('train_loss',  'Train Loss',  3,  1,    False),
-        ('OA',          'OA',          1,  100,  True),
-        ('mIoU',        'mIoU',        1,  100,  True),
-        ('mF1',         'mF1',         1,  100,  True),
-        ('OA_px',      r'OA$_{w}$',    1,  100,  True),
-        ('mIoU_px',    r'mIoU$_{w}$',  1,  100,  True),
-        ('mF1_px',     r'mF1$_{w}$',   1,  100,  True),
-        ('loss',        'Val Loss',    3,  1,    False)]
-
-
-def get_stats(vals):
-    vals = [v for v in vals if v is not None]
-    if not vals:
-        return None, None
-    mean = statistics.mean(vals)
-    std = statistics.stdev(vals) if len(vals) > 1 else 0.0
-    return mean, std
+from helpers import COLS, get_stats, latex_table
 
 
 def load_res(res_dir):
@@ -34,9 +13,11 @@ def load_res(res_dir):
     for seed_dir in seed_dirs:
         res_path = os.path.join(seed_dir, 'results.json')
         if not os.path.exists(res_path):
-            raise FileNotFoundError(f"{res_path} not found.")
-        with open(res_path) as f:
-            results.append(json.load(f))
+            print(f"Warning: {res_path} not found.")
+        else:
+            with open(res_path) as f: results.append(json.load(f))
+    if not results:
+        raise FileNotFoundError(f"No results.json found in {res_dir}.")
 
     # aggregate history per epoch across seeds
     epoch_rows = defaultdict(list)
@@ -62,14 +43,21 @@ def load_res(res_dir):
         eval_res[key] = mean
         eval_res[f'{key}_std'] = std
 
-    valid = [row for row in history if row.get('loss') is not None]
-    best_row = min(valid, key=lambda row: row['loss']) if valid else None
+    best_rows = []
+    for res in results:
+        row = next((r for r in res.get('history', []) if r.get('epoch') == res.get('best_epoch')), None)
+        if row is not None:
+            best_rows.append(row)
+
+    best = {}
+    for key, *_ in COLS:
+        mean, std = get_stats([r.get(key) for r in best_rows])
+        best[key], best[f'{key}_std'] = mean, std
 
     return {
         'history': history,
+        'best_val': best,
         'eval': eval_res,
-        'best_epoch': best_row['epoch'] if best_row else None,
-        'best_loss': best_row['loss'] if best_row else None,
         'n_seeds': len(results),
     }
 
@@ -90,23 +78,6 @@ def get_best(rows):
         if vals:
             best[key] = max(vals) if higher else min(vals)
     return best
-
-
-def latex_table(headers, rows, align, caption):
-    lines = [
-        r"\begin{table}[t]",
-        r"\centering",
-        rf"\caption{{{caption}}}",
-        rf"\begin{{tabular}}{{{align}}}",
-        r"\toprule",
-        " & ".join(headers) + r" \\",
-        r"\midrule",
-        *rows,
-        r"\bottomrule",
-        r"\end{tabular}",
-        r"\end{table}",
-    ]
-    return "\n".join(lines)
 
 
 def generate_history_table(res):
@@ -131,36 +102,29 @@ def generate_history_table(res):
     return latex_table(headers, rows, 'r' * len(headers), "Training history.")
 
 
-def generate_comparison_table(res):
-    history = res.get('history', [])
+def generate_final_table(res):
+    best_val = res.get('best_val', {})
     eval_res = res.get('eval', {})
-    best_epoch = res.get('best_epoch')
-    best_row = next((row for row in history if row.get('epoch') == best_epoch), None)
-    if best_row is None:
-        return ''
 
-    headers = ['Metric', 'Val', 'Target', 'Diff']
-    rows = []
-    for key, label, precision, scale, _ in COLS:
-        val = best_row.get(key)
-        target = eval_res.get(key)
-        diff = (f"{(target - val) * scale:+.{precision}f}"
-                if val is not None and target is not None else '---'
-        )
-        rows.append(
-            f"{label} & "
-            f"{fmt(best_row, key, precision, scale)} & "
-            f"{fmt(eval_res, key, precision, scale)} & "
-            f"{diff} \\\\"
-        )
+    def row(label, f):
+        return " & ".join([label] + [f(key, precision, scale) for key, _, precision, scale, _ in COLS[1:-1]]) + r" \\"
 
-    return latex_table(headers, rows, 'lrrr', f'Best val epoch vs. target.')
+    def diff(key, precision, scale):
+        val, target = best_val.get(key), eval_res.get(key)
+        return f"{(target - val) * scale:+.{precision}f}" if val is not None and target is not None else '---'
+    
+    headers = ['Dataset'] + [label for _, label, *_ in COLS[1:-1]]
+    rows = [row('Best Val', lambda k, p, s: fmt(best_val, k, p, s)),
+            row('Target', lambda k, p, s: fmt(eval_res, k, p, s)),
+            row('Diff', diff)]
+
+    return latex_table(headers, rows, 'l' + 'r' * (len(COLS) - 2), f'Best val epoch vs. target.')
 
 
 def write_summary_table(res_dir):
     res = load_res(res_dir)
 
-    sections = [generate_history_table(res), generate_comparison_table(res)]
+    sections = [generate_history_table(res), generate_final_table(res)]
     body = '\n\n'.join(s for s in sections if s)
 
     out_path = os.path.join(res_dir, 'summary_table.tex')
@@ -170,7 +134,7 @@ def write_summary_table(res_dir):
 
 def main():
     parser = argparse.ArgumentParser(description= "Summary tables from results.json.")
-    parser.add_argument('--res_dir', required= True,
+    parser.add_argument('--res_dir', type= str, required= True,
                         help= "Build summary tables from seed*/results.json in this dir.")
     args = parser.parse_args()
 
