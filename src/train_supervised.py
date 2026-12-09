@@ -170,7 +170,7 @@ def iterate(model, optimizer, scheduler, loader, class_weights, args, device, ep
 
         if (step + 1) % args.display_step == 0:
             running_loss  = float(loss)  / (step + 1)
-            print(f'  epoch {epoch + 1} step {step + 1}/{batches_per_epoch} | loss {running_loss:.4f}')
+            print(f'  epoch {epoch + 1} step {step + 1}/{batches_per_epoch} | loss {running_loss:.4f}', flush= True)
     
     return float(loss) / (step + 1)
 
@@ -186,7 +186,7 @@ def main():
     os.makedirs(args.res_dir, exist_ok= True)
     with open(os.path.join(args.res_dir, 'args.json'), 'w') as f:
         json.dump(vars(args), f, indent= 2)
-    print(f'train {args.train_years} | val {args.val_year} | test {args.test_year}')
+    print(f'train {args.train_years} | val {args.val_year} | test {args.test_year}', flush= True)
 
 
     # ------ Data ------------------------------------ #
@@ -275,12 +275,12 @@ def main():
             t0 = time.time()
             train_loss = iterate(model, optimizer, scheduler, train_loader, class_weights, 
                                  args, device, epoch, batches_per_epoch)
-            print(f'epoch {epoch + 1}/{args.epochs} | train loss {train_loss:.4f} | {(time.time() - t0) / 60:.1f} mins')
+            print(f'epoch {epoch + 1}/{args.epochs} | train loss {train_loss:.4f} | {(time.time() - t0) / 60:.1f} mins', flush= True)
             
             if (epoch + 1) % args.eval_every == 0 or epoch + 1 == args.epochs:
                 eval, _, _ = evaluate(model, val_loader, class_weights, args, device, num_classes)
                 history.append({'epoch': epoch + 1, 'train_loss': train_loss, **eval})
-                print('  eval: ' + format_res(eval))
+                print('  eval: ' + format_res(eval), flush= True)
 
                 if eval['loss'] < best_loss - args.min_delta:
                     best_loss, best_epoch, bad = eval['loss'], epoch + 1, 0
@@ -288,7 +288,7 @@ def main():
                 else:
                     bad += 1
                     if bad >= args.patience:
-                        print(f"Early stopping: no val improvement for {bad} evals (best epoch {best_epoch}, val loss {best_loss:.4f}).")
+                        print(f"Early stopping: no val improvement for {bad} evals (best epoch {best_epoch}, val loss {best_loss:.4f}).", flush= True)
                         early_stop = True
             
             save_latest(latest_path, model, optimizer, scheduler, epoch, history, best_loss, best_epoch, bad)
@@ -303,7 +303,7 @@ def main():
     res['eval'], confusion_matrix, confusion_matrix_px = evaluate(model, test_loader, class_weights, args, device, num_classes)
     np.save(os.path.join(args.res_dir, 'confusion_matrix.npy'),    confusion_matrix)
     np.save(os.path.join(args.res_dir, 'confusion_matrix_px.npy'), confusion_matrix_px)
-    print('final model, target: ' + format_res(res['eval']))
+    print('final model, target: ' + format_res(res['eval']), flush= True)
     with open(os.path.join(args.res_dir, 'results.json'), 'w') as f:
         json.dump(res, f, indent= 2)
 

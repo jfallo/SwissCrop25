@@ -1,8 +1,4 @@
-import json
-import argparse
-import warnings
-import os
-
+import argparse, os, json, warnings
 import numpy as np
 import pandas as pd
 import matplotlib
