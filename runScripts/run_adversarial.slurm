@@ -6,7 +6,7 @@
 #SBATCH --cpus-per-task=8
 #SBATCH --mem=32G
 #SBATCH --gpus=1
-#SBATCH --array=0-2
+#SBATCH --array=0
 #SBATCH --output=logs/%x_%A_%a.out
 
 module load apptainer
@@ -22,4 +22,5 @@ apptainer exec --nv conda.sif python src/train_uda.py \
     --num_workers $((SLURM_CPUS_PER_TASK - 1)) \
     --use_tpe --use_temp_subsampling \
     --use_class_balance_loss \
-    --adversarial_head
+    --adversarial_head \
+    --wandb_mode offline
