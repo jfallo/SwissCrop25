@@ -209,20 +209,21 @@ class ParcelDataset(Dataset):
         K = self.max_seq_len
         segments = np.array_split(idx, min(K, len(idx)))
         obs = np.array([segment[np.argmax(clear_frac[segment])] for segment in segments], dtype= np.int64)
-        return obs, np.arange(len(obs), dtype= np.int64)
+        return obs
 
     def _T3S(self, idx, cgdd, clear_frac):
         """K equal-width bins over the parcel's own CGDD range, choosing the clearest observation per bin."""
         K = self.max_seq_len
-        lo, hi = cgdd[idx].min(), cgdd[idx].max()
+        finite = cgdd[np.isfinite(cgdd)]
+        lo, hi = finite.min(), finite.max()
         if hi > lo:
-            bins = np.minimum(((cgdd[idx] - lo) / (hi - lo) * K).astype(np.int64), K-1)
+            bins = np.minimum(((cgdd[idx] - lo) / (hi - lo) * K).astype(np.int64), K - 1)
         else:
             bins = np.zeros(len(idx), dtype= np.int64)
         by_clear_frac = np.lexsort((-clear_frac[idx], bins))
-        bins = bins[by_clear_frac]
-        _, first = np.unique(bins, return_index=True)
-        return idx[by_clear_frac[first]], bins[first]
+        _, first = np.unique(bins[by_clear_frac], return_index= True)
+        obs = idx[by_clear_frac[first]]
+        return obs
 
     def _get_obs(self, valid, cgdd, clear_frac):
         valid = np.flatnonzero(valid)
@@ -232,12 +233,13 @@ class ParcelDataset(Dataset):
             return valid, np.arange(len(valid), dtype= np.int64)
 
         if self.use_temp_subsampling:
-            obs, loc = self._T3S(valid, cgdd, clear_frac)
+            obs = self._T3S(valid, cgdd, clear_frac)
         elif self.use_random_subsampling and self.training:
             obs = np.sort(np.random.choice(valid, self.max_seq_len, replace= False))
-            loc = np.arange(len(obs), dtype= np.int64)
         else:
-            obs, loc = self._sliding_window(valid, clear_frac)
+            obs = self._sliding_window(valid, clear_frac)
+        
+        loc = np.arange(len(obs), dtype= np.int64)
 
         return obs, loc
 
