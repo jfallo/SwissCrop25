@@ -33,7 +33,7 @@ parser.add_argument('--emb_dropout', type= float, default= 0.0)
 parser.add_argument('--pool', type= str, default= 'cls', choices= ['cls', 'mean'])
 parser.add_argument('--scale_dim', type= int, default= 4)
 parser.add_argument('--adversarial_head', action= 'store_true')
-parser.add_argument('--mid_features_layer', type= int, default= 2)
+parser.add_argument('--tap_layer', type= int, default= 4)
 parser.add_argument('--f_dim', type= int, default= 64)
 parser.add_argument('--use_pe', action= 'store_true')
 parser.add_argument('--use_tpe', action= 'store_true')
@@ -258,7 +258,7 @@ def main():
                         heads= args.heads, dim_head= args.dim_head,
                         dropout= args.dropout, emb_dropout= args.emb_dropout, pool= args.pool,
                         scale_dim= args.scale_dim,
-                        adversarial_head= args.adversarial_head, mid_features_layer= args.mid_features_layer, f_dim= args.f_dim,
+                        adversarial_head= args.adversarial_head, tap_layer= args.tap_layer, f_dim= args.f_dim,
                         num_channels= len(args.bands) + num_time_channels, num_time_channels= num_time_channels)
     model = TSViT(model_config).to(device)
     
