@@ -137,23 +137,32 @@ def rank_N_contrast(f, g, batch_size, tau):
     return loss.mean()
 
 
-def compute_metrics(confusion_matrix, ignore_background= False):
-    """Confusion matrix (rows = true, cols = predicted) for OA, mIoU, mF1."""
-    confusion_matrix = confusion_matrix.copy()
+def per_class_metrics(confusion_matrix, ignore_background= False):
+    cm = confusion_matrix.copy()
     if ignore_background:
-        confusion_matrix[0, :] = 0
-    
-    tp = np.diag(confusion_matrix)
-    fp = confusion_matrix.sum(axis= 0) - tp
-    fn = confusion_matrix.sum(axis= 1) - tp
-    support = confusion_matrix.sum(axis= 1)
+        cm[0, :] = 0
 
+    tp = np.diag(cm)
+    support, pred = cm.sum(axis= 1), cm.sum(axis= 0)
+    union = support + pred - tp
+
+    return {'support':   support,
+            'precision': tp / np.maximum(pred, 1e-8),
+            'recall':    tp / np.maximum(support, 1e-8),
+            'iou':       tp / np.maximum(union, 1e-8),
+            'f1':        2*tp / np.maximum(support + pred, 1e-8)}
+
+
+def compute_metrics(confusion_matrix, ignore_background= False):
+    metrics = per_class_metrics(confusion_matrix, ignore_background)
+    support = metrics['support']
+    
     valid = support > 0
     if not valid.any():
         return {'OA': 0.0, 'mIoU': 0.0, 'mF1': 0.0}
-    
-    oa = float(tp[valid].sum() / support[valid].sum())
-    iou = tp / np.maximum(tp + fp + fn, 1e-8)
-    f1 = 2 * tp / np.maximum(2 * tp + fp + fn, 1e-8)
-    
+
+    oa  = float((metrics['recall'] * support)[valid].sum() / support[valid].sum())
+    iou = metrics['iou']
+    f1  = metrics['f1']
+
     return {'OA': oa, 'mIoU': float(iou[valid].mean()), 'mF1': float(f1[valid].mean())}

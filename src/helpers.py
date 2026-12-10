@@ -1,6 +1,10 @@
+import os, socket
 import math
 
 import torch
+import wandb
+
+from utils import per_class_metrics
 
 def dann_alpha(p, gamma= 10.0):
     return 2.0 / (1.0 + math.exp(-gamma * p)) - 1.0
@@ -55,3 +59,35 @@ def load_final(final_path, model, device):
     model.load_state_dict(final['model'])
 
     return final['best_loss'], final['best_epoch']
+
+def init_wandb(args):
+    res_dir = os.path.normpath(args.res_dir)
+    group = os.path.basename(os.path.dirname(res_dir))
+    name  = os.path.basename(res_dir)
+    job   = 'eval' if args.eval_only else 'train'
+
+    run = wandb.init(
+        project=  args.wandb_project, 
+        mode=     args.wandb_mode,
+        dir=      args.res_dir,
+        group=    group or name,
+        name=     f'{group}-{name}' if group else name,
+        job_type= job,
+        config= {
+            **vars(args),
+            'host':   socket.gethostname(),
+            'job_id': os.environ.get('SLURM_JOB_ID'),
+            'gpu':    torch.cuda.get_device_name() if torch.cuda.is_available() else None
+        }
+    )
+
+    run.define_metric('global_step')
+    run.define_metric('*', step_metric= 'global_step')
+
+    return run
+
+def per_class_table(confusion_matrix, ignore_background):
+    metrics = per_class_metrics(confusion_matrix, ignore_background)
+    cols = ['support', 'precision', 'recall', 'iou', 'f1']
+    rows = [[cls, *(float(metrics[col][cls]) for col in cols)] for cls in range(len(confusion_matrix))]
+    return wandb.Table(columns= ['class', *cols], data= rows)

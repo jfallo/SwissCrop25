@@ -1,17 +1,18 @@
 import argparse
 import os, json
-import time, math, random, uuid
+import time, math, random
 
 import numpy as np
 import torch
 import torch.nn.functional as F
 from torch.utils.data import DataLoader
+import wandb
 
 from dataset import ParcelDataset
 from tsvit.TSViTcls import TSViT
 
 from utils import compute_metrics
-from helpers import format_res, save_best, save_latest, load_final
+from helpers import format_res, save_best, save_latest, load_final, init_wandb, per_class_table
 
 
 
@@ -81,11 +82,15 @@ parser.add_argument('--patience', type= int, default= 3)
 parser.add_argument('--rdm_seed', type= int, default= 6666)
 parser.add_argument('--seed', type= int, default= None)
 parser.add_argument('--device', type= str, default= 'cuda')
-parser.add_argument('--display_step', type= int, default= 500)
+parser.add_argument('--display_steps', type= int, default= 500)
 parser.add_argument('--eval_only', action= 'store_true', 
                     help= "Skip training.")
 
-
+# logging
+parser.add_argument('--wandb_mode', type= str, default= 'disabled', choices= ['disabled', 'online', 'offline'])
+parser.add_argument('--wandb_project', type= str, default= 'SwissCrop25')
+parser.add_argument('--log_steps', type= int, default= 50,
+                    help= "Training steps between wandb logs.")
 
 
 def build_input(batch, device, use_pe, use_tpe):
@@ -151,9 +156,18 @@ def evaluate(model, loader, class_weights, args, device, num_classes):
 def iterate(model, optimizer, scheduler, loader, class_weights, args, device, epoch, batches_per_epoch):
     model.train()
     optimizer.zero_grad()
-    
+
     loss  = torch.zeros((), device= device)
+    grad_norm = None
+    
+    log_ce  = torch.zeros((), device= device)
+    log_n   = 0
+    wait_time, start_time = 0.0, time.time()
+
+    load_time = time.time()    
     for step, batch in enumerate(loader):
+        wait_time += time.time() - load_time
+
         x, y = build_input(batch, device, args.use_pe, args.use_tpe)
         if x is not None:
             logits, _ = model(x)
@@ -162,15 +176,36 @@ def iterate(model, optimizer, scheduler, loader, class_weights, args, device, ep
             (batch_loss / args.accumulate_steps).backward()
             loss += batch_loss.detach()
 
+            log_ce += batch_loss.detach()
+            log_n    += 1
+
         if (step + 1) % args.accumulate_steps == 0 or (step + 1) == batches_per_epoch:
-            torch.nn.utils.clip_grad_norm_(model.parameters(), args.grad_clip)
+            grad_norm = torch.nn.utils.clip_grad_norm_(model.parameters(), args.grad_clip)
             optimizer.step()
             scheduler.step()
             optimizer.zero_grad()
 
-        if (step + 1) % args.display_step == 0:
+        if (step + 1) % args.display_steps == 0:
             running_loss  = float(loss)  / (step + 1)
             print(f'  epoch {epoch + 1} step {step + 1}/{batches_per_epoch} | loss {running_loss:.4f}', flush= True)
+
+        if (step + 1) % args.log_steps == 0 or (step + 1) == batches_per_epoch:
+            elapsed_time = time.time() - start_time
+            log = {'global_step':       epoch * batches_per_epoch + step + 1,
+                   'epoch':             epoch + (step + 1) / batches_per_epoch,
+                   'train/lr':          optimizer.param_groups[0]['lr'],
+                   'perf/wait_pct':     wait_time / max(elapsed_time, 1e-8),
+                   'perf/sec_per_step': elapsed_time / ((step % args.log_steps) + 1)}
+            if log_n:
+                log['train/ce_loss'] = float(log_ce) / log_n
+            if grad_norm is not None:
+                log['train/grad_norm'] = float(grad_norm)
+            wandb.log(log)
+
+            log_ce.zero_()
+            log_n = 0
+            wait_time, start_time = 0.0, time.time()
+        load_time = time.time()
     
     return float(loss) / (step + 1)
 
@@ -220,6 +255,16 @@ def main():
     test_loader  = DataLoader(test_ds,  shuffle= False, **loader_config)
     
     num_classes = train_ds.num_classes
+
+
+    # ------ Weights & Biases ------------------------------------ #
+
+    run = init_wandb(args)
+    run.config.update({'n_train':   len(train_ds),
+                       'n_val':     len(val_ds),
+                       'n_test':    len(test_ds),
+                       'n_classes': num_classes,
+                       'batches_per_epoch': len(train_loader)})
 
 
     # ------ Model ------------------------------------ #
@@ -275,8 +320,9 @@ def main():
             t0 = time.time()
             train_loss = iterate(model, optimizer, scheduler, train_loader, class_weights, 
                                  args, device, epoch, batches_per_epoch)
-            print(f'epoch {epoch + 1}/{args.epochs} | train loss {train_loss:.4f} | {(time.time() - t0) / 60:.1f} mins', flush= True)
-            
+            run_time = (time.time() - t0) / 60
+            print(f'epoch {epoch + 1}/{args.epochs} | train loss {train_loss:.4f} | {run_time:.1f} mins', flush= True)
+                        
             if (epoch + 1) % args.eval_every == 0 or epoch + 1 == args.epochs:
                 eval, _, _ = evaluate(model, val_loader, class_weights, args, device, num_classes)
                 history.append({'epoch': epoch + 1, 'train_loss': train_loss, **eval})
@@ -290,6 +336,11 @@ def main():
                     if bad >= args.patience:
                         print(f"Early stopping: no val improvement for {bad} evals (best epoch {best_epoch}, val loss {best_loss:.4f}).", flush= True)
                         early_stop = True
+                
+                wandb.log({'global_step':    (epoch + 1) * batches_per_epoch, 
+                           'epoch':           epoch + 1,
+                           'perf/epoch_mins': run_time,
+                           **{f'val/{key}': val for key, val in eval.items()}})
             
             save_latest(latest_path, model, optimizer, scheduler, epoch, history, best_loss, best_epoch, bad)
 
@@ -306,6 +357,13 @@ def main():
     print('final model, target: ' + format_res(res['eval']), flush= True)
     with open(os.path.join(args.res_dir, 'results.json'), 'w') as f:
         json.dump(res, f, indent= 2)
+
+    run.summary.update({'best_epoch': best_epoch, 'best_val_loss': best_loss,
+                        **{f'test/{key}': val for key, val in res['eval'].items()}})
+    if args.wandb_mode != 'disabled':
+        run.summary['test/per_class']    = per_class_table(confusion_matrix, args.ignore_background)
+        run.summary['test/per_class_px'] = per_class_table(confusion_matrix_px, args.ignore_background)
+    run.finish()
 
 
 

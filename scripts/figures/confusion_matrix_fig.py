@@ -151,7 +151,7 @@ def main():
     parser = argparse.ArgumentParser(description= "Confusion matrix figures from train.py outputs.")
     parser.add_argument('--run', required= True,
                         help= "Visualizes the confusion matrix for given run.")
-    parser.add_argument('--split', choices= ['val', 'test'], default= 'test')
+    #parser.add_argument('--split', choices= ['val', 'test'], default= 'test')
     parser.add_argument('--px', action= 'store_true', 
                         help= "Use pixel-weighted confusion matrix.")
     parser.add_argument('--cache_dir', default= 'data/cache', 
@@ -165,7 +165,7 @@ def main():
     idx_order, ordered_df = sort_order(df)
     class_labels = ordered_df[args.label_col].tolist()
 
-    fname = f"{args.split}_confusion_matrix{'_px' if args.px else ''}"
+    fname = f"confusion_matrix{'_px' if args.px else ''}"
     
     cm = np.load(os.path.join(args.run, f'{fname}.npy')).astype(np.float64)
     cm = row_normalise(cm, idx_order)
