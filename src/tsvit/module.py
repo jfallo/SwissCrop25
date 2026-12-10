@@ -238,7 +238,7 @@ class GradientReversalLayer(nn.Module):
         return GradientReversal.apply(x, self.alpha)
 
 
-class Discriminator(nn.Module):
+class Projector(nn.Module):
     def __init__(self, dim, hidden_dim1, hidden_dim2, out_dim):
         super().__init__()
         self.net = nn.Sequential(

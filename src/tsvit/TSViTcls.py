@@ -2,7 +2,7 @@ import torch
 from torch import nn
 from einops import repeat
 from einops.layers.torch import Rearrange
-from .module import Attention, PreNorm, FeedForward, GradientReversalLayer, Discriminator
+from .module import Attention, PreNorm, FeedForward, GradientReversalLayer, Projector
 
 
 class Transformer(nn.Module):
@@ -17,15 +17,15 @@ class Transformer(nn.Module):
             ]))
 
     def forward(self, x, key_padding_mask= None, tap_at= None):
-        mid_features = None
+        z = None
         for layer, (attn, ff) in enumerate(self.layers):
             x = attn(x, key_padding_mask= key_padding_mask) * 0.1 + x
             x = ff(x) * 0.1 + x
             if tap_at is not None and layer + 1 == tap_at:
-                mid_features = x
+                z = x
         x = self.norm(x)
         
-        return (x, mid_features) if tap_at is not None else x
+        return (x, z) if tap_at is not None else x
 
 
 class TSViT(nn.Module):
@@ -51,7 +51,7 @@ class TSViT(nn.Module):
         num_patches = self.num_patches_1d ** 2
         patch_dim = (model_config['num_channels'] - model_config['num_time_channels']) * self.patch_size ** 2
         self.adversarial_head = model_config.get('adversarial_head', False)
-        self.mid_features_layer = model_config.get('mid_features_layer', self.temporal_depth // 2)
+        self.tap_layer = model_config.get('tap_layer', self.temporal_depth // 2)
         self.f_dim = model_config.get('f_dim', 64)
         
         # patch encoder
@@ -85,9 +85,9 @@ class TSViT(nn.Module):
 
         # projector
         if self.adversarial_head:
-            self.mid_features_norm = nn.LayerNorm(self.dim)
+            self.adv_norm = nn.LayerNorm(self.dim)
             self.grl = GradientReversalLayer()
-            self.projector = Discriminator(self.num_classes * self.dim, 256, 128, self.f_dim)
+            self.projector = Projector(self.dim, 256, 128, self.f_dim)
         
 
     def forward(self, x):
@@ -129,7 +129,7 @@ class TSViT(nn.Module):
         cls_visible = torch.zeros(B_flat, self.num_classes, dtype= torch.bool, device= x.device)
         key_padding_mask = torch.cat([cls_visible, ~is_real_flat], dim= 1).view(B_flat, 1, 1, -1)
 
-        tap_layer = self.mid_features_layer if (self.adversarial_head and self.training) else None
+        tap_layer = self.tap_layer if (self.adversarial_head and self.training) else None
         # apply temporal transformer and retain class token representations
         out = self.temporal_transformer(x, key_padding_mask= key_padding_mask, tap_at= tap_layer)
         x, z = out if tap_layer is not None else (out, None)
@@ -142,7 +142,7 @@ class TSViT(nn.Module):
         if z is not None:
             z = z[:, :self.num_classes]
             z = z.reshape(B, self.num_patches_1d**2, self.num_classes, self.dim).mean(dim= 1)
-            z = self.mid_features_norm(self.grl(z)).flatten(1)
+            z = self.adv_norm(self.grl(z)).mean(dim= 1)
             f = self.projector(z)
 
 
