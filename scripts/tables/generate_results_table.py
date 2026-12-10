@@ -59,7 +59,7 @@ def metric_table(data, key):
         if target_means.get(mod) == best_target:
             t_cell = rf'\textbf{{{t_cell}}}'
         mean_diff = get_stats(diff)[0]
-        diff_cell = '---' if mean_diff is '---' else f"{mean_diff * scale:+.{precision}f}"
+        diff_cell = '---' if mean_diff is None else f"{mean_diff * scale:+.{precision}f}"
         rows.append(' & '.join([mod.replace('_', r'\_'), v_cell, t_cell, diff_cell]) + r' \\')
 
     caption = (f'{label}: best val epoch vs. target.')
@@ -70,7 +70,7 @@ def metric_table(data, key):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--mods_dir', type= str, required= True)
-    ap.add_argument('--metrics', nargs= '*', default= ['mF1', 'mIoU', 'OA'])
+    ap.add_argument('--metrics', nargs= '*', default= ['OA', 'OA_px', 'mIoU', 'mIoU_px', 'mF1', 'mF1_px'])
     args = ap.parse_args()
 
     mods = [dir for dir in os.listdir(args.mods_dir) if os.path.isdir(os.path.join(args.mods_dir, dir))]
