@@ -20,5 +20,4 @@ SEED=${SEEDS[$SLURM_ARRAY_TASK_ID]}
 apptainer exec --nv conda.sif python src/train_supervised.py \
     --seed $SEED --res_dir storage/baseline/seed$SEED \
     --num_workers $((SLURM_CPUS_PER_TASK - 1)) \
-    --use_tpe --use_temp_subsampling \
     --use_class_balance_loss
