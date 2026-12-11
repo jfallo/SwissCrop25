@@ -1,0 +1,23 @@
+2026-12-11 00:47:50,246 INFO    MainThread:833059 [wandb_setup.py:_flush():81] Current SDK version is 0.31.2
+2026-12-11 00:47:50,247 INFO    MainThread:833059 [wandb_setup.py:_flush():81] Configure stats pid to 833059
+2026-12-11 00:47:50,247 INFO    MainThread:833059 [wandb_setup.py:_flush():81] Loading settings from environment variables
+2026-12-11 00:47:50,247 INFO    MainThread:833059 [wandb_init.py:setup_run_log_directory():740] Logging user logs to storage/adversarial/seed42/wandb/offline-run-20261211_004750-68o19to0/logs/debug.log
+2026-12-11 00:47:50,247 INFO    MainThread:833059 [wandb_init.py:setup_run_log_directory():741] Logging internal logs to storage/adversarial/seed42/wandb/offline-run-20261211_004750-68o19to0/logs/debug-internal.log
+2026-12-11 00:47:50,247 INFO    MainThread:833059 [wandb_init.py:init():784] calling init triggers
+2026-12-11 00:47:50,247 INFO    MainThread:833059 [wandb_init.py:init():789] wandb.init called with sweep_config: {}
+config: {'img_res': 1, 'patch_size': 1, 'dim': 128, 'temporal_depth': 4, 'spatial_depth': 0, 'heads': 4, 'dim_head': 32, 'dropout': 0.1, 'emb_dropout': 0.0, 'pool': 'cls', 'scale_dim': 4, 'adversarial_head': True, 'tap_layer': 4, 'f_dim': 64, 'use_pe': False, 'use_tpe': True, 'num_workers': 7, 'cache_dir': 'data/cache', 'source_years': [2019, 2020, 2021, 2022, 2025], 'val_year': 2023, 'test_year': 2024, 'acq_type': 'clear', 'bands': ['B02', 'B03', 'B04', 'B05', 'B06', 'B07', 'B08', 'B8A', 'B11', 'B12'], 'temp_var': 'cgdd', 'min_px': 1, 'min_purity': 0.0, 'drop_overlay': False, 'keep_invalid': False, 'min_clear_frac': 0.0, 'max_seq_len': 24, 'use_temp_subsampling': True, 'use_random_subsampling': False, 'ignore_background': False, 'no_normalize_doy': False, 'no_normalize_cgdd': False, 'res_dir': 'storage/adversarial/seed42', 'epochs': 15, 'batch_size': 512, 'accumulate_steps': 1, 'grad_clip': 1.0, 'pct_start': 0.05, 'lr': 0.001, 'lr_start': 0.0001, 'lr_end': 1e-07, 'weight_decay': 0.05, 'eval_every': 1, 'use_class_balance_loss': True, 'beta_class_balance': 0.9999, 'min_delta': 0.0, 'patience': 3, 'minibatch_size': 512, 'tau': 0.1, 'rdm_seed': 6666, 'seed': 42, 'device': 'cuda', 'display_steps': 500, 'eval_only': False, 'wandb_mode': 'offline', 'wandb_project': 'SwissCrop25', 'log_steps': 50, 'host': 'u24-chiihm0-621', 'job_id': '9764126', 'gpu': 'NVIDIA H100 80GB HBM3', '_wandb': {}}
+2026-12-11 00:47:50,247 INFO    MainThread:833059 [wandb_init.py:init():832] starting backend
+2026-12-11 00:47:50,463 INFO    MainThread:833059 [wandb_init.py:init():847] sending inform_init request
+2026-12-11 00:47:50,474 INFO    MainThread:833059 [wandb_init.py:init():852] backend started and connected
+2026-12-11 00:47:50,487 INFO    MainThread:833059 [wandb_init.py:init():922] updated telemetry
+2026-12-11 00:47:50,496 INFO    MainThread:833059 [wandb_init.py:init():940] communicating run to backend with 90.0 second timeout
+2026-12-11 00:47:50,576 INFO    MainThread:833059 [wandb_run.py:_console_start():2531] atexit reg
+2026-12-11 00:47:50,576 INFO    MainThread:833059 [wandb_run.py:_redirect():2381] redirect: wrap_raw
+2026-12-11 00:47:50,577 INFO    MainThread:833059 [wandb_run.py:_redirect():2450] Wrapping output streams.
+2026-12-11 00:47:50,577 INFO    MainThread:833059 [wandb_run.py:_redirect():2473] Redirects installed.
+2026-12-11 00:47:50,789 INFO    MainThread:833059 [wandb_init.py:init():1007] run started, returning control to user process
+2026-12-11 00:47:50,789 INFO    MainThread:833059 [wandb_run.py:_config_callback():1283] config_cb None None {'n_source': 6334289, 'n_target': 2854282, 'n_val': 1420634, 'n_test': 1433648, 'n_classes': 71, 'batches_per_epoch': 12372}
+2026-12-11 02:50:04,493 INFO    MainThread:833059 [wandb_run.py:_finish():2303] finishing run SwissCrop25/68o19to0
+2026-12-11 02:50:04,496 INFO    MainThread:833059 [wandb_run.py:_atexit_cleanup():2498] got exitcode: 0
+2026-12-11 02:50:04,496 INFO    MainThread:833059 [wandb_run.py:_restore():2480] restore
+2026-12-11 02:50:04,496 INFO    MainThread:833059 [wandb_run.py:_restore():2486] restore done

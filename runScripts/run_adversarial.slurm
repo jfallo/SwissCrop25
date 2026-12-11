@@ -1,10 +1,10 @@
 #!/usr/bin/bash -l
 
 #SBATCH --job-name=run_adversarial
-#SBATCH --time=0-04:00:00
+#SBATCH --time=0-08:00:00
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=8
-#SBATCH --mem=32G
+#SBATCH --mem=64G
 #SBATCH --gpus=1
 #SBATCH --array=0
 #SBATCH --output=logs/%x_%A_%a.out

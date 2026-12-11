@@ -11,7 +11,7 @@
   "pool": "cls",
   "scale_dim": 4,
   "adversarial_head": true,
-  "mid_features_layer": 2,
+  "tap_layer": 4,
   "f_dim": 64,
   "use_pe": false,
   "use_tpe": true,
@@ -71,6 +71,9 @@
   "rdm_seed": 6666,
   "seed": 42,
   "device": "cuda",
-  "display_step": 500,
-  "eval_only": false
+  "display_steps": 500,
+  "eval_only": false,
+  "wandb_mode": "offline",
+  "wandb_project": "SwissCrop25",
+  "log_steps": 50
 }
