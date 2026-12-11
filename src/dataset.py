@@ -404,5 +404,3 @@ class ParcelDataset(Dataset):
         std = np.sqrt(np.maximum(ss / n_obs - mean ** 2, 1e-8))
         
         return {'mean': mean, 'std': std, 'from_n_obs': n_obs}
-
-# TODO: run a test for different max seq lengths
