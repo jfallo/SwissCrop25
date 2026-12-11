@@ -55,7 +55,7 @@ parser.add_argument('--drop_overlay', action= 'store_true')
 parser.add_argument('--keep_invalid', action= 'store_true')
 parser.add_argument('--min_clear_frac', type= float, default= 0.0)
 parser.add_argument('--max_seq_len', type= int, default= 24)
-parser.add_argument('--use_temp_subsampling', action= 'store_true')
+parser.add_argument('--use_thermal_subsampling', action= 'store_true')
 parser.add_argument('--use_random_subsampling', action= 'store_true')
 parser.add_argument('--ignore_background', action= 'store_true',
                     help= "Ignore background class when computing evaluation metrics.")
@@ -261,26 +261,28 @@ def main():
 
     # ------ Data ------------------------------------ #
     
-    dataset_config = dict(acq_type= args.acq_type, 
+    dataset_config = dict(acq_type= args.acq_type,
                           bands= tuple(args.bands),
                           temp_var= args.temp_var,
-                          min_px= args.min_px, 
-                          min_purity= args.min_purity,
-                          drop_overlay= args.drop_overlay, 
+                          min_px= args.min_px,
+                          drop_overlay= args.drop_overlay,
                           drop_invalid= not args.keep_invalid,
-                          min_clear_frac= args.min_clear_frac,
                           max_seq_len= args.max_seq_len,
-                          use_temp_subsampling= args.use_temp_subsampling,
+                          use_thermal_subsampling= args.use_thermal_subsampling,
                           use_random_subsampling= args.use_random_subsampling,
                           normalize_doy= not args.no_normalize_doy,
                           normalize_cgdd= not args.no_normalize_cgdd)
-    source_ds = ParcelDataset(args.cache_dir, args.source_years, training= True, **dataset_config)
+    source_ds = ParcelDataset(args.cache_dir, args.source_years, training= True, 
+                              min_purity= args.min_purity, min_clear_frac= args.min_clear_frac, **dataset_config)
     norm_stats = dict(band_stats= source_ds.band_stats, doy_stats= source_ds.doy_stats, cgdd_stats= source_ds.cgdd_stats)
     with open(os.path.join(args.res_dir, 'norm_stats.json'), 'w') as f:
         json.dump(norm_stats, f, default= lambda x: x.tolist())
-    target_ds = ParcelDataset(args.cache_dir, [args.val_year, args.test_year], training= True,  **norm_stats, **dataset_config)
-    val_ds    = ParcelDataset(args.cache_dir, args.val_year,  training= False, **norm_stats, **dataset_config)
-    test_ds   = ParcelDataset(args.cache_dir, args.test_year, training= False, **norm_stats, **dataset_config)
+    target_ds = ParcelDataset(args.cache_dir, [args.val_year, args.test_year], training= True,  **norm_stats, 
+                              min_purity= args.min_purity, min_clear_frac= args.min_clear_frac, **dataset_config)
+    val_ds    = ParcelDataset(args.cache_dir, args.val_year,  training= False, **norm_stats, 
+                              min_purity= 0.0, min_clear_frac= 0.0, **dataset_config)
+    test_ds   = ParcelDataset(args.cache_dir, args.test_year, training= False, **norm_stats, 
+                              min_purity= 0.0, min_clear_frac= 0.0, **dataset_config)
 
     loader_config = dict(batch_size= args.batch_size, 
                          num_workers= args.num_workers, 

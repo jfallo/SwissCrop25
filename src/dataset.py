@@ -1,6 +1,5 @@
 import os
 import json
-import calendar
 
 import pandas as pd
 import numpy as np
@@ -18,7 +17,7 @@ class ParcelDataset(Dataset):
         min_px= 1, min_purity= 0.0, drop_overlay= False, drop_invalid= True,
         min_clear_frac= 0.0,
         max_seq_len= 24,
-        use_temp_subsampling= False,  # sliding window when false
+        use_thermal_subsampling= False,
         use_random_subsampling= False,
         normalize_doy= True, normalize_cgdd= True,
         training= False
@@ -43,8 +42,8 @@ class ParcelDataset(Dataset):
         # time dimension setup
         self.max_seq_len          = max_seq_len
         # sampling methods
-        self.use_temp_subsampling   = use_temp_subsampling
-        self.use_random_subsampling = use_random_subsampling
+        self.use_thermal_subsampling = use_thermal_subsampling
+        self.use_random_subsampling  = use_random_subsampling
         # misc
         self.training             = training
         self._handles             = {}  # references to open memory-mapped arrays
@@ -232,7 +231,7 @@ class ParcelDataset(Dataset):
         elif len(valid) <= self.max_seq_len:
             return valid, np.arange(len(valid), dtype= np.int64)
 
-        if self.use_temp_subsampling:
+        if self.use_thermal_subsampling:
             obs = self._T3S(valid, cgdd, clear_frac)
         elif self.use_random_subsampling and self.training:
             obs = np.sort(np.random.choice(valid, self.max_seq_len, replace= False))

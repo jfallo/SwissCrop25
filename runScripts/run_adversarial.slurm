@@ -20,7 +20,7 @@ SEED=${SEEDS[$SLURM_ARRAY_TASK_ID]}
 apptainer exec --nv conda.sif python src/train_uda.py \
     --seed $SEED --res_dir storage/adversarial/seed$SEED \
     --num_workers $((SLURM_CPUS_PER_TASK - 1)) \
-    --use_tpe --use_temp_subsampling \
+    --use_tpe --use_thermal_subsampling \
     --use_class_balance_loss \
     --adversarial_head \
     --wandb_mode offline

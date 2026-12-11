@@ -26,6 +26,6 @@ IFS=: read -r NAME FLAGS <<< "${CONFIGS[$((SLURM_ARRAY_TASK_ID % N_CONFIGS))]}"
 apptainer exec --nv conda.sif python src/train_supervised.py \
     --seed $SEED --res_dir storage/encodings/$NAME/seed$SEED \
     --num_workers $((SLURM_CPUS_PER_TASK - 1)) \
-    --use_temp_subsampling $FLAGS \
+    --use_thermal_subsampling $FLAGS \
     --use_class_balance_loss \
     --wandb_mode offline

@@ -11,7 +11,7 @@ _wandb:
                     - --num_workers
                     - "7"
                     - --use_tpe
-                    - --use_temp_subsampling
+                    - --use_thermal_subsampling
                     - --use_class_balance_loss
                     - --adversarial_head
                     - --wandb_mode
@@ -274,7 +274,7 @@ use_pe:
     value: false
 use_random_subsampling:
     value: false
-use_temp_subsampling:
+use_thermal_subsampling:
     value: true
 use_tpe:
     value: true

@@ -46,7 +46,7 @@
   "keep_invalid": false,
   "min_clear_frac": 0.0,
   "max_seq_len": 24,
-  "use_temp_subsampling": true,
+  "use_thermal_subsampling": true,
   "use_random_subsampling": false,
   "ignore_background": false,
   "no_normalize_doy": false,

@@ -10,7 +10,7 @@
     "--num_workers",
     "7",
     "--use_tpe",
-    "--use_temp_subsampling",
+    "--use_thermal_subsampling",
     "--use_class_balance_loss",
     "--adversarial_head",
     "--wandb_mode",
