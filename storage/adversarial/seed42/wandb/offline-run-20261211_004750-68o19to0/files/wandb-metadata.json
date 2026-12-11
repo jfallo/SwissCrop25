@@ -1,0 +1,111 @@
+{
+  "os": "Linux-6.8.0-151-generic-x86_64-with-glibc2.39",
+  "python": "CPython 3.12.16",
+  "startedAt": "2026-12-10T23:47:50.234990Z",
+  "args": [
+    "--seed",
+    "42",
+    "--res_dir",
+    "storage/adversarial/seed42",
+    "--num_workers",
+    "7",
+    "--use_tpe",
+    "--use_temp_subsampling",
+    "--use_class_balance_loss",
+    "--adversarial_head",
+    "--wandb_mode",
+    "offline"
+  ],
+  "program": "/home/jfallo/SwissCrop25/src/train_uda.py",
+  "codePath": "src/train_uda.py",
+  "codePathLocal": "src/train_uda.py",
+  "git": {
+    "remote": "https://github.com/jfallo/SwissCrop25",
+    "commit": "0d1c5b4ba098ce1b020b4e4bd2b1ae754ca983c5"
+  },
+  "root": "storage/adversarial/seed42",
+  "host": "u24-chiihm0-621",
+  "executable": "/opt/conda/envs/venv/bin/python",
+  "cpu_count": 96,
+  "cpu_count_logical": 192,
+  "gpu": "NVIDIA H100 80GB HBM3",
+  "gpu_count": 1,
+  "disk": {
+    "/": {
+      "total": "67108864",
+      "used": "12288"
+    }
+  },
+  "memory": {
+    "total": "1622959443968"
+  },
+  "cpu": {
+    "model": "Intel(R) Xeon(R) Platinum 8468"
+  },
+  "gpu_nvidia": [
+    {
+      "name": "NVIDIA H100 80GB HBM3",
+      "memoryTotal": "85520809984",
+      "cudaCores": 16896,
+      "architecture": "Hopper",
+      "uuid": "GPU-88fffe92-9fac-e7bf-7625-391a09b8ba88",
+      "pciBusId": "00000000:B9:00.0",
+      "numaNode": 1
+    }
+  ],
+  "cudaVersion": "13.0",
+  "slurm": {
+    "array_job_id": "9764126",
+    "array_task_count": "1",
+    "array_task_id": "0",
+    "array_task_max": "0",
+    "array_task_min": "0",
+    "array_task_step": "1",
+    "cluster_name": "cluster",
+    "conf": "/etc/slurm/slurm.conf",
+    "cpus_on_node": "8",
+    "cpus_per_task": "8",
+    "gpus": "1",
+    "gpus_on_node": "1",
+    "gtids": "0",
+    "job_account": "wegner.ics.uzh",
+    "job_cpus_per_node": "8",
+    "job_end_time": "1796975207",
+    "job_exclusive": "NO",
+    "job_gid": "646318983",
+    "job_gpus": "6",
+    "job_id": "9764126",
+    "job_name": "run_adversarial",
+    "job_nodelist": "u24-chiihm0-621",
+    "job_num_nodes": "1",
+    "job_oversubscribe": "NO",
+    "job_partition": "standard",
+    "job_qos": "normal",
+    "job_sluid": "sF39M9H5KEF200",
+    "job_start_time": "1796946407",
+    "job_uid": "646318983",
+    "job_user": "jfallo",
+    "jobid": "9764126",
+    "localid": "0",
+    "mem_per_node": "65536",
+    "nnodes": "1",
+    "nodeid": "0",
+    "nodelist": "u24-chiihm0-621",
+    "nprocs": "1",
+    "ntasks": "1",
+    "oom_kill_step": "0",
+    "prio_process": "0",
+    "procid": "0",
+    "script_context": "prolog_task",
+    "step_id": "-5",
+    "stepid": "-5",
+    "submit_dir": "/home/jfallo/SwissCrop25",
+    "submit_host": "u24-login-3",
+    "task_pid": "833016",
+    "tasks_per_node": "1",
+    "topology_addr": "u24-chiihm0-621",
+    "topology_addr_pattern": "node",
+    "tres_per_task": "cpu=8"
+  },
+  "writerId": "01a2625b-2648-702e-ac7d-d2ea98b9eccd"
+}

@@ -4,7 +4,7 @@
 #SBATCH --time=0-04:00:00
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=8
-#SBATCH --mem=32G
+#SBATCH --mem=64G
 #SBATCH --gpus=1
 #SBATCH --array=0-14
 #SBATCH --output=logs/%x_%A_%a.out
@@ -19,8 +19,9 @@ CONFIGS=("doy:--use_pe" "cgdd:--use_tpe" "doy_cgdd:--use_pe --use_tpe"
          "cgdd_seasonal:--temp_var cgdd_seasonal --use_tpe"
          "doy_cgdd_seasonal:--temp_var cgdd_seasonal --use_pe --use_tpe")
 
-SEED=${SEEDS[$((SLURM_ARRAY_TASK_ID / ${#CONFIGS[@]}))]}
-IFS=: read -r NAME FLAGS <<< "${CONFIGS[$((SLURM_ARRAY_TASK_ID % ${#CONFIGS[@]}))]}"
+N_CONFIGS=${#CONFIGS[@]}
+SEED=${SEEDS[$((SLURM_ARRAY_TASK_ID / N_CONFIGS))]}
+IFS=: read -r NAME FLAGS <<< "${CONFIGS[$((SLURM_ARRAY_TASK_ID % N_CONFIGS))]}"
 
 apptainer exec --nv conda.sif python src/train_supervised.py \
     --seed $SEED --res_dir storage/encodings/$NAME/seed$SEED \
