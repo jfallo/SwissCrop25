@@ -65,7 +65,7 @@ class ParcelDataset(Dataset):
         if normalize_cgdd and cgdd_stats is None and not training:
             raise ValueError("normalize_cgdd=True requires cgdd_stats (compute them on the training dataset).")
 
-        self.num_classes = meta['labels']['num_classes']
+        self.n_classes = meta['labels']['num_classes']
         # band positions in band value arrays
         self.band_locs = np.array([meta['bands'].index(band) for band in bands])
         # temperature variable positions in cell climate data array
@@ -168,9 +168,9 @@ class ParcelDataset(Dataset):
             chunk_clear_frac = chunk_n_clear_px / np.maximum(chunk_n_px, 1)
             
             valid = self._check_obs_valid(chunk_clear_frac, chunk_n_clear_px)
-            num_valid = np.concatenate(([0], np.cumsum(valid)))
+            n_valid = np.concatenate(([0], np.cumsum(valid)))
             
-            counts[a:a + chunk_size] = num_valid[p_obs_starts[r+1] - lo] - num_valid[p_obs_starts[r] - lo]
+            counts[a:a + chunk_size] = n_valid[p_obs_starts[r+1] - lo] - n_valid[p_obs_starts[r] - lo]
  
         return counts
 
@@ -319,7 +319,7 @@ class ParcelDataset(Dataset):
         return np.concatenate([y['p']['labels'] for y in self.y_data])
 
     def get_class_counts(self):
-        return np.bincount(self.labels, minlength= self.num_classes)
+        return np.bincount(self.labels, minlength= self.n_classes)
 
     def get_class_weights(self, beta= 0.9):
         """Calculate class weights using effective number of samples. (beta: effective number hyperparameter)"""
@@ -333,7 +333,7 @@ class ParcelDataset(Dataset):
             weights = (1.0 - beta) / eff
         
         weights[class_counts == 0] = 1e-6
-        weights = weights / np.sum(weights) * self.num_classes
+        weights = weights / np.sum(weights) * self.n_classes
         
         return weights.astype(np.float32)
     

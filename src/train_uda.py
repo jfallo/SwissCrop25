@@ -9,7 +9,7 @@ from torch.utils.data import DataLoader
 import wandb
 
 from dataset import ParcelDataset
-from tsvit.TSViTcls import TSViT
+from tsvit.TSViT import TSViT
 
 from utils import rank_N_contrast, compute_metrics
 from helpers import dann_alpha, cycle, format_res, save_best, save_latest, load_final, init_wandb, per_class_table
@@ -105,7 +105,7 @@ def build_input(batch, device, use_pe, use_tpe):
     mask = batch['mask']
     keep = mask.any(dim= 1)
     if not keep.any():
-        return None, None, None
+        return None, None, None, None
 
     band_vals = batch['band_vals'][keep]
     if use_pe and use_tpe:
@@ -123,36 +123,37 @@ def build_input(batch, device, use_pe, use_tpe):
         
     y = batch['label'][keep]
     gdd_anom = batch['gdd_anom'][keep]
+    padding = ~mask[keep]
 
-    return x.to(device), y.to(device), gdd_anom.to(device)
+    return x.to(device), y.to(device), gdd_anom.to(device), padding.to(device)
 
 
 @torch.no_grad()
-def evaluate(model, loader, class_weights, args, device, num_classes):
+def evaluate(model, loader, class_weights, args, device, n_classes):
     model.eval()
 
-    confusion_matrix    = torch.zeros(num_classes**2, dtype= torch.float64, device= device)
-    confusion_matrix_px = torch.zeros(num_classes**2, dtype= torch.float64, device= device)
+    confusion_matrix    = torch.zeros(n_classes**2, dtype= torch.float64, device= device)
+    confusion_matrix_px = torch.zeros(n_classes**2, dtype= torch.float64, device= device)
         
     loss, norm = torch.zeros((), device= device), torch.zeros((), device= device)
     for batch in loader:
-        x, y, _ = build_input(batch, device, args.use_pe, args.use_tpe)
+        x, y, _, padding = build_input(batch, device, args.use_pe, args.use_tpe)
         if x is None:
             continue
         n_px = batch['n_px'][batch['mask'].any(dim= 1)].to(device)
         
-        logits, _ = model(x)
+        logits, _ = model(x, padding)
         loss += F.cross_entropy(logits, y, weight= class_weights, reduction= 'sum')
 
         norm += class_weights[y].sum() if class_weights is not None else len(y)
 
         preds = logits.argmax(dim= 1)
-        idxs = y * num_classes + preds
+        idxs = y * n_classes + preds
         
-        confusion_matrix    += torch.bincount(idxs, minlength= num_classes**2)
-        confusion_matrix_px += torch.bincount(idxs, weights= n_px, minlength= num_classes**2)
+        confusion_matrix    += torch.bincount(idxs, minlength= n_classes**2)
+        confusion_matrix_px += torch.bincount(idxs, weights= n_px, minlength= n_classes**2)
 
-    confusion_matrix, confusion_matrix_px = (m.view(num_classes, num_classes).cpu().numpy() 
+    confusion_matrix, confusion_matrix_px = (m.view(n_classes, n_classes).cpu().numpy() 
                                              for m in (confusion_matrix, confusion_matrix_px))
     res = compute_metrics(confusion_matrix, args.ignore_background)
     res.update({f'{k}_px': v for k, v in compute_metrics(confusion_matrix_px, args.ignore_background).items()})
@@ -183,9 +184,9 @@ def iterate(model, optimizer, scheduler, loader, target_iter, class_weights, arg
             alpha = dann_alpha(p)
             model.grl.set_alpha(alpha)
 
-        x_s, y_s, gdd_anom_s = build_input(batch, device, args.use_pe, args.use_tpe)
+        x_s, y_s, gdd_anom_s, padding_s = build_input(batch, device, args.use_pe, args.use_tpe)
         if x_s is not None:
-            logits, f_s = model(x_s)
+            logits, f_s = model(x_s, padding_s)
             ce = F.cross_entropy(logits, y_s, weight= class_weights)
             
             rnc = torch.zeros_like(ce) 
@@ -194,9 +195,9 @@ def iterate(model, optimizer, scheduler, loader, target_iter, class_weights, arg
                 batch_t = next(target_iter)
                 wait_time += time.time() - load_time
                 
-                x_t, _, gdd_anom_t = build_input(batch_t, device, args.use_pe, args.use_tpe)
+                x_t, _, gdd_anom_t, padding_t = build_input(batch_t, device, args.use_pe, args.use_tpe)
                 if x_t is not None:
-                    _, f_t = model(x_t)
+                    _, f_t = model(x_t, padding_t)
                     f, gdd_anom = torch.cat([f_s, f_t]), torch.cat([gdd_anom_s, gdd_anom_t])
                     rnc = rank_N_contrast(f, gdd_anom, args.minibatch_size, args.tau)
                         
@@ -254,6 +255,7 @@ def main():
     random.seed(seed)
     np.random.seed(seed)
     torch.manual_seed(seed)
+    sign = 1.0 if args.select_metric == 'loss' else -1.0
     
     os.makedirs(args.res_dir, exist_ok= True)
     with open(os.path.join(args.res_dir, 'args.json'), 'w') as f:
@@ -297,7 +299,7 @@ def main():
 
     target_iter = cycle(target_loader)
     
-    num_classes = source_ds.num_classes
+    n_classes = source_ds.n_classes
 
 
     # ------ Weights & Biases ------------------------------------ #
@@ -307,21 +309,20 @@ def main():
                        'n_target':  len(target_ds),
                        'n_val':     len(val_ds),
                        'n_test':    len(test_ds),
-                       'n_classes': num_classes,
+                       'n_classes': n_classes,
                        'batches_per_epoch': len(source_loader)})
 
 
     # ------ Model ------------------------------------ #
     
-    num_time_channels = int(args.use_pe) + int(args.use_tpe)
-    model_config = dict(img_res= args.img_res, patch_size= args.patch_size, 
-                        num_classes= num_classes, max_seq_len= args.max_seq_len,
+    n_time_channels = int(args.use_pe) + int(args.use_tpe)
+    model_config = dict(img_res= args.img_res, patch_size= args.patch_size,
+                        n_channels= len(args.bands), n_time_channels= n_time_channels,
+                        n_classes= n_classes, n_frames= args.max_seq_len,
                         dim= args.dim, temporal_depth= args.temporal_depth, spatial_depth= args.spatial_depth,
                         heads= args.heads, dim_head= args.dim_head,
-                        dropout= args.dropout, emb_dropout= args.emb_dropout, pool= args.pool,
-                        scale_dim= args.scale_dim,
-                        adversarial_head= args.adversarial_head, tap_layer= args.tap_layer, f_dim= args.f_dim,
-                        num_channels= len(args.bands) + num_time_channels, num_time_channels= num_time_channels)
+                        dropout= args.dropout, scale_dim= args.scale_dim,
+                        adversarial_head= args.adversarial_head, tap_layer= args.tap_layer, f_dim= args.f_dim)
     model = TSViT(model_config).to(device)
     
     class_weights = torch.tensor(source_ds.get_class_weights(args.beta_class_balance), device= device, dtype= torch.float32) if args.use_class_balance_loss else None
@@ -353,7 +354,7 @@ def main():
     best_path   = os.path.join(args.res_dir, 'model_best.pth')
     if not args.eval_only and os.path.exists(best_path):
         os.remove(best_path)
-    best_eval, best_epoch, n_bad = float('inf'), None, 0
+    best_score, best_eval, best_epoch, n_bad = float('inf'), None, None, 0
 
     history = []
     if not args.eval_only:
@@ -369,12 +370,13 @@ def main():
             print(f'epoch {epoch + 1}/{args.epochs} | train loss {train_loss:.4f} | {run_time:.1f} mins', flush= True)
             
             if (epoch + 1) % args.eval_every == 0 or epoch + 1 == args.epochs:
-                eval, _, _ = evaluate(model, val_loader, class_weights, args, device, num_classes)
+                eval, _, _ = evaluate(model, val_loader, class_weights, args, device, n_classes)
                 history.append({'epoch': epoch + 1, 'train_loss': train_loss, **eval})
                 print('  eval: ' + format_res(eval), flush= True)
 
-                if eval[args.select_metric] < best_eval - args.min_delta:
-                    best_eval, best_epoch, n_bad = eval[args.select_metric], epoch + 1, 0
+                score = sign * eval[args.select_metric]
+                if score < best_score - args.min_delta:
+                    best_score, best_eval, best_epoch, n_bad = score, eval[args.select_metric], epoch + 1, 0
                     save_best(best_path, model, epoch, best_eval, best_epoch)
                 else:
                     n_bad += 1
@@ -396,7 +398,7 @@ def main():
     best_eval, best_epoch = load_final(final_path, model, device)
         
     res = {'history': history, 'best_epoch': best_epoch, 'best_eval': best_eval}
-    res['eval'], confusion_matrix, confusion_matrix_px = evaluate(model, test_loader, class_weights, args, device, num_classes)
+    res['eval'], confusion_matrix, confusion_matrix_px = evaluate(model, test_loader, class_weights, args, device, n_classes)
     np.save(os.path.join(args.res_dir, 'confusion_matrix.npy'),    confusion_matrix)
     np.save(os.path.join(args.res_dir, 'confusion_matrix_px.npy'), confusion_matrix_px)
     print('final model, target: ' + format_res(res['eval']), flush= True)
