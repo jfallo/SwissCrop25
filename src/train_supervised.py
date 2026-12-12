@@ -47,11 +47,11 @@ parser.add_argument('--bands', type= str, nargs= '+',
                     default= ['B02', 'B03', 'B04', 'B05', 'B06', 'B07', 'B08', 'B8A', 'B11', 'B12'])
 parser.add_argument('--temp_var', type= str, default= 'cgdd', choices= ['cgdd', 'cgdd_seasonal'])
 parser.add_argument('--min_px', type= int, default= 1)
-parser.add_argument('--min_purity', type= float, default= 0.0)
+parser.add_argument('--min_purity', type= float, default= 0.9)
 parser.add_argument('--drop_overlay', action= 'store_true')
 parser.add_argument('--keep_invalid', action= 'store_true')
 parser.add_argument('--min_clear_frac', type= float, default= 0.0)
-parser.add_argument('--max_seq_len', type= int, default= 24)
+parser.add_argument('--max_seq_len', type= int, default= 36)
 parser.add_argument('--use_thermal_subsampling', action= 'store_true')
 parser.add_argument('--use_random_subsampling', action= 'store_true')
 parser.add_argument('--ignore_background', action= 'store_true',
@@ -75,6 +75,8 @@ parser.add_argument('--weight_decay', type= float, default= 0.05)
 parser.add_argument('--eval_every', type= int, default= 1)
 parser.add_argument('--use_class_balance_loss', action= 'store_true')
 parser.add_argument('--beta_class_balance', type= float, default= 0.9999)
+parser.add_argument('--select_metric', type= str, default= 'mIoU',
+                    choices= ['loss', 'OA', 'mIoU', 'mF1'])
 parser.add_argument('--min_delta', type= float, default= 0.0)
 parser.add_argument('--patience', type= int, default= 3)
 
@@ -309,7 +311,7 @@ def main():
     best_path   = os.path.join(args.res_dir, 'model_best.pth')
     if not args.eval_only and os.path.exists(best_path):
         os.remove(best_path)
-    best_loss, best_epoch, bad = float('inf'), None, 0
+    best_eval, best_epoch, n_bad = float('inf'), None, 0
 
     history = []
     if not args.eval_only:
@@ -329,13 +331,13 @@ def main():
                 history.append({'epoch': epoch + 1, 'train_loss': train_loss, **eval})
                 print('  eval: ' + format_res(eval), flush= True)
 
-                if eval['loss'] < best_loss - args.min_delta:
-                    best_loss, best_epoch, bad = eval['loss'], epoch + 1, 0
-                    save_best(best_path, model, epoch, best_loss, best_epoch)
+                if eval[args.select_metric] < best_eval - args.min_delta:
+                    best_eval, best_epoch, n_bad = eval[args.select_metric], epoch + 1, 0
+                    save_best(best_path, model, epoch, best_eval, best_epoch)
                 else:
-                    bad += 1
-                    if bad >= args.patience:
-                        print(f"Early stopping: no val improvement for {bad} evals (best epoch {best_epoch}, val loss {best_loss:.4f}).", flush= True)
+                    n_bad += 1
+                    if n_bad >= args.patience:
+                        print(f"Early stopping: no val improvement for {n_bad} evals (best epoch {best_epoch}, val {args.select_metric} {best_eval:.4f}).", flush= True)
                         early_stop = True
                 
                 wandb.log({'global_step':    (epoch + 1) * batches_per_epoch, 
@@ -343,15 +345,15 @@ def main():
                            'perf/epoch_mins': run_time,
                            **{f'val/{key}': val for key, val in eval.items()}})
             
-            save_latest(latest_path, model, optimizer, scheduler, epoch, history, best_loss, best_epoch, bad)
+            save_latest(latest_path, model, optimizer, scheduler, epoch, history, best_eval, best_epoch, n_bad)
 
 
     # ------ Evaluate final model ------------------------------------ #
 
     final_path = best_path if os.path.exists(best_path) else latest_path
-    best_loss, best_epoch = load_final(final_path, model, device)
+    best_eval, best_epoch = load_final(final_path, model, device)
     
-    res = {'history': history, 'best_epoch': best_epoch, 'best_loss': best_loss}
+    res = {'history': history, 'best_epoch': best_epoch, 'best_eval': best_eval}
     res['eval'], confusion_matrix, confusion_matrix_px = evaluate(model, test_loader, class_weights, args, device, num_classes)
     np.save(os.path.join(args.res_dir, 'confusion_matrix.npy'),    confusion_matrix)
     np.save(os.path.join(args.res_dir, 'confusion_matrix_px.npy'), confusion_matrix_px)
@@ -359,7 +361,7 @@ def main():
     with open(os.path.join(args.res_dir, 'results.json'), 'w') as f:
         json.dump(res, f, indent= 2)
 
-    run.summary.update({'best_epoch': best_epoch, 'best_val_loss': best_loss,
+    run.summary.update({'best_epoch': best_epoch, 'best_eval': best_eval,
                         **{f'test/{key}': val for key, val in res['eval'].items()}})
     if args.wandb_mode != 'disabled':
         run.summary['test/per_class']    = per_class_table(confusion_matrix, args.ignore_background)

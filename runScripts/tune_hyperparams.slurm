@@ -6,7 +6,7 @@
 #SBATCH --cpus-per-task=8
 #SBATCH --mem=64G
 #SBATCH --gpus=1
-#SBATCH --array=0-13%4
+#SBATCH --array=0-15%4
 #SBATCH --output=logs/%x_%A_%a.out
 
 module load apptainer
@@ -20,7 +20,7 @@ SEEDS=(42)
 CONFIGS=()
 for v in 0.95 0.98 1.0;    do CONFIGS+=("purity$v:--min_purity $v");    done
 for v in 0.5 0.75 0.8 0.9; do CONFIGS+=("clear$v:--min_clear_frac $v"); done
-for v in 18 30 36;         do CONFIGS+=("len$v:--max_seq_len $v");      done
+for v in 18 30 36 42 48;         do CONFIGS+=("len$v:--max_seq_len $v");      done
 
 N_CONFIGS=${#CONFIGS[@]}
 SEED=${SEEDS[$((SLURM_ARRAY_TASK_ID / N_CONFIGS))]}
