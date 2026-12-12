@@ -2,7 +2,7 @@ import torch
 from torch import nn
 from einops import repeat
 
-from module import Attention, PreNorm, FeedForward, GradientReversalLayer, Projector
+from .module import Attention, PreNorm, FeedForward, GradientReversalLayer, Projector
 
 
 class Transformer(nn.Module):
@@ -115,9 +115,7 @@ class TSViT(nn.Module):
         # project temporal features into embedding space
         if xt is not None:
             xt = xt.permute(0, 2, 1)                    # (B, T, P)
-            xt = xt.reshape(B*T, self.n_time_channels)  # (B*T, P)
-            xt = self.to_temporal_embedding(xt)         # (B*T, d)
-            xt = xt.reshape(B, T, self.dim)             # (B, T, d)
+            xt = self.to_temporal_embedding(xt)         # (B, T, d)
             xt = xt.unsqueeze(1)                        # (B, 1, T, d)
 
         
