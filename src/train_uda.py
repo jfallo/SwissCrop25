@@ -79,7 +79,7 @@ parser.add_argument('--beta_class_balance', type= float, default= 0.9999)
 parser.add_argument('--select_metric', type= str, default= 'mIoU',
                     choices= ['loss', 'OA', 'mIoU', 'mF1'])
 parser.add_argument('--min_delta', type= float, default= 0.0)
-parser.add_argument('--patience', type= int, default= 3)
+parser.add_argument('--patience', type= int, default= 5)
 parser.add_argument('--minibatch_size', type= int, default= 512)
 parser.add_argument('--tau', type= float, default= 0.1)
 
