@@ -58,8 +58,8 @@ parser.add_argument('--use_random_subsampling', action= 'store_true')
 parser.add_argument('--ignore_background', action= 'store_true',
                     help= "Ignore background class when computing evaluation metrics.")
 #parser.add_argument('--use_upsampling', action= 'store_true')
-parser.add_argument('--no_normalize_doy', action= 'store_true')
-parser.add_argument('--no_normalize_cgdd', action= 'store_true')
+parser.add_argument('--normalize_doy', action= 'store_true')
+parser.add_argument('--normalize_cgdd', action= 'store_true')
 
 # experiment parameters
 parser.add_argument('--res_dir', type= str, default= 'storage/')
@@ -133,7 +133,7 @@ def evaluate(model, loader, class_weights, args, device, n_classes):
     confusion_matrix    = torch.zeros(n_classes**2, dtype= torch.float64, device= device)
     confusion_matrix_px = torch.zeros(n_classes**2, dtype= torch.float64, device= device)
         
-    loss, norm = torch.zeros((), device= device), torch.zeros((), device= device)
+    loss, denom = torch.zeros((), device= device), torch.zeros((), device= device)
     for batch in loader:
         x, y, _, padding = build_input(batch, device, args.use_pe, args.use_tpe)
         if x is None:
@@ -143,7 +143,7 @@ def evaluate(model, loader, class_weights, args, device, n_classes):
         logits, _ = model(x, padding)
         loss += F.cross_entropy(logits, y, weight= class_weights, reduction= 'sum')
 
-        norm += class_weights[y].sum() if class_weights is not None else len(y)
+        denom += class_weights[y].sum() if class_weights is not None else len(y)
 
         preds = logits.argmax(dim= 1)
         idxs = y * n_classes + preds
@@ -155,7 +155,7 @@ def evaluate(model, loader, class_weights, args, device, n_classes):
                                              for m in (confusion_matrix, confusion_matrix_px))
     res = compute_metrics(confusion_matrix, args.ignore_background)
     res.update({f'{k}_px': v for k, v in compute_metrics(confusion_matrix_px, args.ignore_background).items()})
-    res.update({'loss': float(loss / norm), 'n': int(confusion_matrix.sum())})
+    res.update({'loss': float(loss / denom), 'n': int(confusion_matrix.sum())})
 
     return res, confusion_matrix, confusion_matrix_px
 
@@ -272,8 +272,8 @@ def main():
                           max_seq_len= args.max_seq_len,
                           use_thermal_subsampling= args.use_thermal_subsampling,
                           use_random_subsampling= args.use_random_subsampling,
-                          normalize_doy= not args.no_normalize_doy,
-                          normalize_cgdd= not args.no_normalize_cgdd)
+                          normalize_doy= args.normalize_doy,
+                          normalize_cgdd= args.normalize_cgdd)
     source_ds = ParcelDataset(args.cache_dir, args.source_years, training= True, 
                               min_purity= args.min_purity, min_clear_frac= args.min_clear_frac, **dataset_config)
     norm_stats = dict(band_stats= source_ds.band_stats, doy_stats= source_ds.doy_stats, cgdd_stats= source_ds.cgdd_stats)
