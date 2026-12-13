@@ -1,0 +1,7 @@
+{"time":"2026-12-12T21:02:17.598210472+01:00","level":"INFO","msg":"wandb-core"}
+{"time":"2026-12-12T21:02:17.598234306+01:00","level":"INFO","msg":"stream: starting","core version":"0.31.2"}
+{"time":"2026-12-12T21:02:17.599091858+01:00","level":"INFO","msg":"stream: created new stream","id":"ys04uahu"}
+{"time":"2026-12-12T21:02:17.599351972+01:00","level":"INFO","msg":"handler: started"}
+{"time":"2026-12-12T21:02:17.600693052+01:00","level":"INFO","msg":"stream: started"}
+{"time":"2026-12-12T21:02:17.600716575+01:00","level":"INFO","msg":"sender: started"}
+{"time":"2026-12-12T21:02:17.60070832+01:00","level":"INFO","msg":"writer: started","stream_id":"ys04uahu"}
