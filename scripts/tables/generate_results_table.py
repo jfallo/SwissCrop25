@@ -70,7 +70,7 @@ def metric_table(data, key):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--mods_dir', type= str, required= True)
-    ap.add_argument('--metrics', nargs= '*', default= ['OA', 'OA_px', 'mIoU', 'mIoU_px', 'mF1', 'mF1_px'])
+    ap.add_argument('--metrics', nargs= '*', default= ['OA', 'mIoU', 'mF1'])
     args = ap.parse_args()
 
     mods = [dir for dir in os.listdir(args.mods_dir) if os.path.isdir(os.path.join(args.mods_dir, dir))]
