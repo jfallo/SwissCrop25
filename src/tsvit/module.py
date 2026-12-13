@@ -3,6 +3,30 @@ from torch import nn, einsum
 from einops import rearrange
 
 
+class PositionalEncoder(nn.Module):
+    def __init__(self, d, T= 1000, repeat= None, offset= 0):
+        super(PositionalEncoder, self).__init__()
+        self.d = d
+        self.T = T
+        self.repeat = repeat
+        self.denom = torch.pow(T, 2 * (torch.arange(offset, offset + d).float() // 2) / d)
+        self.updated_location = False
+
+    def forward(self, batch_positions):
+        if not self.updated_location:
+            self.denom = self.denom.to(batch_positions.device)
+            self.updated_location = True
+
+        sinusoid_table = (batch_positions[:, :, None] / self.denom[None, None, :])
+        sinusoid_table[:, :, 0::2] = torch.sin(sinusoid_table[:, :, 0::2])
+        sinusoid_table[:, :, 1::2] = torch.cos(sinusoid_table[:, :, 1::2])
+
+        if self.repeat is not None:
+            sinusoid_table = torch.cat([sinusoid_table for _ in range(self.repeat)], dim= -1)
+
+        return sinusoid_table
+
+
 class PreNorm(nn.Module):
     def __init__(self, dim, fn):
         super().__init__()
@@ -45,15 +69,13 @@ class Attention(nn.Module):
         ) if project_out else nn.Identity()
 
     def forward(self, x, padding_mask= None):
-        # print(x.shape)
         b, n, _, h = *x.shape, self.heads
         qkv = self.to_qkv(x).chunk(3, dim= -1)
         q, k, v = map(lambda t: rearrange(t, 'b n (h d) -> b h n d', h= h), qkv)
-        # print(q.shape, k.shape, v.shape)
         dots = einsum('b h i d, b h j d -> b h i j', q, k) * self.scale
 
         if padding_mask is not None:
-            # padding_mask: (B, 1, 1, N) bool — True = ignore this key position
+            # padding_mask: (B, 1, 1, N) bool — True = ignore this position
             dots = dots.masked_fill(padding_mask, float('-inf'))
 
         attn = dots.softmax(dim= -1)
@@ -61,6 +83,7 @@ class Attention(nn.Module):
         out = einsum('b h i j, b h j d -> b h i d', attn, v)
         out = rearrange(out, 'b h n d -> b n (h d)')
         out = self.to_out(out)
+
         return out
 
 
