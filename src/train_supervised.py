@@ -337,7 +337,7 @@ def main():
                 else:
                     n_bad += 1
                     if n_bad >= args.patience:
-                        print(f"Early stopping: no val improvement for {n_bad} evals (best epoch {best_epoch}, val {args.select_metric} {best_eval:.4f}).", flush= True)
+                        print(f"Early stopping: no improvement for {n_bad} epoch evals (best epoch {best_epoch}, best {args.select_metric} {best_eval:.4f}).", flush= True)
                         early_stop = True
                 
                 wandb.log({'global_step':    (epoch + 1) * batches_per_epoch, 

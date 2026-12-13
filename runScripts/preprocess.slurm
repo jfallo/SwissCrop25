@@ -1,7 +1,7 @@
 #!/usr/bin/bash -l
 
 #SBATCH --job-name=preprocess
-#SBATCH --time=0-12:00:00
+#SBATCH --time=0-02:00:00
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=4
 #SBATCH --mem=24G
