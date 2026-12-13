@@ -14,7 +14,7 @@ module load apptainer
 cd $HOME/SwissCrop25
 export OMP_NUM_THREADS=1
 
-SEEDS=(42)
+SEEDS=(42 43 44)
 
 # one factor at a time around the defaults (purity 0, clear frac 0, length 24)
 CONFIGS=()

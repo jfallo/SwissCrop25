@@ -6,7 +6,7 @@
 #SBATCH --cpus-per-task=8
 #SBATCH --mem=64G
 #SBATCH --gpus=1
-#SBATCH --array=0-14
+#SBATCH --array=0-4
 #SBATCH --output=logs/%x_%A_%a.out
 
 module load apptainer
