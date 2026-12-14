@@ -2,7 +2,7 @@ import torch
 from torch import nn
 from einops import repeat
 
-from .module import PreNorm, FeedForward, Attention, GradientReversalLayer, Projector
+from .module import SinusoidalPositionalEncoder, PreNorm, FeedForward, Attention, GradientReversalLayer, Projector
 
 
 class Transformer(nn.Module):
@@ -57,9 +57,8 @@ class TSViT(nn.Module):
         self.to_patch_embedding = nn.Conv3d(self.n_channels, self.dim, kernel_size= kernel_size, stride= stride)
 
         if self.n_time_channels > 0:
-            self.to_temporal_embedding = nn.Linear(self.n_time_channels, self.dim)
-            nn.init.xavier_uniform_(self.to_temporal_embedding.weight)
-            nn.init.zeros_(self.to_temporal_embedding.bias)
+            self.pe_scale = nn.Parameter(torch.tensor(0.1))
+            self.to_temporal_embedding = SinusoidalPositionalEncoder(self.dim)
 
         # temporal encoder
         if self.n_time_channels == 0:
@@ -93,8 +92,6 @@ class TSViT(nn.Module):
         B, T, H, W, _ = x.shape
         assert (T == self.n_frames) and (H == self.image_size) and (W == self.image_size)
 
-        pad_bt = padding_mask
-
         if padding_mask is not None:                                                                      # (B, T)
             pad_patch = repeat(padding_mask, 'B T -> (B N) T', N= self.n_patches)                         # (B*N, T)
             pad_cls = torch.zeros(B*self.n_patches, self.n_classes, dtype= torch.bool, device= x.device)  # (B*N, K)
@@ -116,17 +113,10 @@ class TSViT(nn.Module):
                  .reshape(B, self.n_patches, T, self.dim))  # (B, N, T, d)
         # project temporal features into embedding space
         if xt is not None:
-            xt = xt.permute(0, 2, 1)                    # (B, T, P)
-            xt = self.to_temporal_embedding(xt)         # (B, T, d)
-            xt = xt.unsqueeze(1)                        # (B, 1, T, d)
-        
-        if not getattr(self, '_norm_printed', False):
-            xn  = x.norm(dim= -1)                                  # (B, N, T)
-            xtn = xt.norm(dim= -1).expand_as(xn)                   # (B, N, T)
-            real = (~pad_bt)[:, None, :].expand_as(xn) if pad_bt is not None else torch.ones_like(xn, dtype= torch.bool)
-            print(f'patch emb norm {xn[real].mean().item():.3f} | PE norm {xtn[real].mean().item():.3f}', flush= True)
-            self._norm_printed = True
-            raise SystemExit
+            xt = xt.reshape(B*self.n_time_channels, T)             # (B*P, T)
+            xt = self.to_temporal_embedding(xt) * self.pe_scale    # (B*P, T, d)
+            xt = xt.reshape(B, self.n_time_channels, T, self.dim)  # (B, P, T, d)
+            xt = xt.mean(dim= 1).unsqueeze(1)                      # (B, 1, T, d)
 
         
         # --- Temporal Transformer --------- #
