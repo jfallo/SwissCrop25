@@ -93,6 +93,8 @@ class TSViT(nn.Module):
         B, T, H, W, _ = x.shape
         assert (T == self.n_frames) and (H == self.image_size) and (W == self.image_size)
 
+        pad_bt = padding_mask
+
         if padding_mask is not None:                                                                      # (B, T)
             pad_patch = repeat(padding_mask, 'B T -> (B N) T', N= self.n_patches)                         # (B*N, T)
             pad_cls = torch.zeros(B*self.n_patches, self.n_classes, dtype= torch.bool, device= x.device)  # (B*N, K)
@@ -117,6 +119,14 @@ class TSViT(nn.Module):
             xt = xt.permute(0, 2, 1)                    # (B, T, P)
             xt = self.to_temporal_embedding(xt)         # (B, T, d)
             xt = xt.unsqueeze(1)                        # (B, 1, T, d)
+        
+        if not getattr(self, '_norm_printed', False):
+            xn  = x.norm(dim= -1)                                  # (B, N, T)
+            xtn = xt.norm(dim= -1).expand_as(xn)                   # (B, N, T)
+            real = (~pad_bt)[:, None, :].expand_as(xn) if pad_bt is not None else torch.ones_like(xn, dtype= torch.bool)
+            print(f'patch emb norm {xn[real].mean().item():.3f} | PE norm {xtn[real].mean().item():.3f}', flush= True)
+            self._norm_printed = True
+            raise SystemExit
 
         
         # --- Temporal Transformer --------- #

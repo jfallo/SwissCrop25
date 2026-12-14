@@ -15,8 +15,7 @@ def cycle(loader):
             yield b
 
 def format_res(m):
-    return (f"loss {m['loss']:.4f} | parcels {m['n']:,} | OA {m['OA']:.2%} mIoU {m['mIoU']:.2%} mF1 {m['mF1']:.2%} | "
-              + f"OA_px {m['OA_px']:.2%} mIoU_px {m['mIoU_px']:.2%} mF1_px {m['mF1_px']:.2%}")
+    return f"loss {m['loss']:.4f} | parcels {m['n']:,} | OA {m['OA']:.2%} mIoU {m['mIoU']:.2%} mF1 {m['mF1']:.2%}"
 
 def load_latest(latest_path, model, optimizer, scheduler, device):
     latest = torch.load(latest_path, map_location= device)
