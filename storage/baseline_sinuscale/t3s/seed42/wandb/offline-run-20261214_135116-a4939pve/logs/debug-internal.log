@@ -5,3 +5,8 @@
 {"time":"2026-12-14T13:51:16.522024421+01:00","level":"INFO","msg":"stream: started"}
 {"time":"2026-12-14T13:51:16.522068473+01:00","level":"INFO","msg":"sender: started"}
 {"time":"2026-12-14T13:51:16.522074674+01:00","level":"INFO","msg":"writer: started","stream_id":"a4939pve"}
+{"time":"2026-12-14T16:25:26.699051721+01:00","level":"INFO","msg":"handler: operation stats","stats":{}}
+{"time":"2026-12-14T16:25:26.709596812+01:00","level":"INFO","msg":"stream: finishing up"}
+{"time":"2026-12-14T16:25:26.709632729+01:00","level":"INFO","msg":"handler: closed"}
+{"time":"2026-12-14T16:25:26.709698892+01:00","level":"INFO","msg":"sender: closed"}
+{"time":"2026-12-14T16:25:26.709715553+01:00","level":"INFO","msg":"stream: all finished"}

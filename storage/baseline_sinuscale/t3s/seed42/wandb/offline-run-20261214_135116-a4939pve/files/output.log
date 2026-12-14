@@ -392,3 +392,4 @@ epoch 15/15 | train loss 0.7352 | 9.1 mins
 Consider using tensor.detach() first. (Triggered internally at /pytorch/torch/csrc/autograd/generated/python_variable_methods.cpp:836.)
   print(f"{float(model.pe_scale) if hasattr(model, 'pe_scale') else None}")
 0.16311180591583252
+final model, target: loss 1.0910 | parcels 1,433,648 | OA 66.89% mIoU 35.09% mF1 47.80%

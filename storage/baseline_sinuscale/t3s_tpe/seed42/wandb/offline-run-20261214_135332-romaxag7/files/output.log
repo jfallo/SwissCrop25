@@ -385,3 +385,11 @@ epoch 14/15 | train loss 0.7769 | 9.1 mins
   epoch 15 step 10500/12372 | loss 0.7694
   epoch 15 step 11000/12372 | loss 0.7694
   epoch 15 step 11500/12372 | loss 0.7693
+  epoch 15 step 12000/12372 | loss 0.7698
+epoch 15/15 | train loss 0.7695 | 9.1 mins
+  eval: loss 0.9706 | parcels 1,420,634 | OA 70.96% mIoU 40.49% mF1 53.41%
+/home/jfallo/SwissCrop25/src/train_supervised.py:365: UserWarning: Converting a tensor with requires_grad=True to a scalar may lead to unexpected behavior.
+Consider using tensor.detach() first. (Triggered internally at /pytorch/torch/csrc/autograd/generated/python_variable_methods.cpp:836.)
+  print(f"{float(model.pe_scale) if hasattr(model, 'pe_scale') else None}")
+0.05432642623782158
+final model, target: loss 1.0860 | parcels 1,433,648 | OA 67.12% mIoU 35.12% mF1 47.54%

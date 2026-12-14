@@ -5,3 +5,8 @@
 {"time":"2026-12-14T13:53:32.691522695+01:00","level":"INFO","msg":"stream: started"}
 {"time":"2026-12-14T13:53:32.691571586+01:00","level":"INFO","msg":"sender: started"}
 {"time":"2026-12-14T13:53:32.691555806+01:00","level":"INFO","msg":"writer: started","stream_id":"romaxag7"}
+{"time":"2026-12-14T16:27:07.232218441+01:00","level":"INFO","msg":"handler: operation stats","stats":{}}
+{"time":"2026-12-14T16:27:07.246762051+01:00","level":"INFO","msg":"stream: finishing up"}
+{"time":"2026-12-14T16:27:07.246807425+01:00","level":"INFO","msg":"handler: closed"}
+{"time":"2026-12-14T16:27:07.247049996+01:00","level":"INFO","msg":"sender: closed"}
+{"time":"2026-12-14T16:27:07.247074812+01:00","level":"INFO","msg":"stream: all finished"}

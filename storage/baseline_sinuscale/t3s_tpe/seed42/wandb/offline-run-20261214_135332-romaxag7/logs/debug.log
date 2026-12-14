@@ -17,3 +17,7 @@ config: {'img_res': 1, 'patch_size': 1, 'dim': 128, 'temporal_depth': 4, 'spatia
 2026-12-14 13:53:32,884 INFO    MainThread:2813698 [wandb_run.py:_redirect():2473] Redirects installed.
 2026-12-14 13:53:33,376 INFO    MainThread:2813698 [wandb_init.py:init():1007] run started, returning control to user process
 2026-12-14 13:53:33,377 INFO    MainThread:2813698 [wandb_run.py:_config_callback():1283] config_cb None None {'n_train': 6334289, 'n_val': 1420634, 'n_test': 1433648, 'n_classes': 71, 'batches_per_epoch': 12372}
+2026-12-14 16:27:07,200 INFO    MainThread:2813698 [wandb_run.py:_finish():2303] finishing run SwissCrop25/romaxag7
+2026-12-14 16:27:07,203 INFO    MainThread:2813698 [wandb_run.py:_atexit_cleanup():2498] got exitcode: 0
+2026-12-14 16:27:07,203 INFO    MainThread:2813698 [wandb_run.py:_restore():2480] restore
+2026-12-14 16:27:07,203 INFO    MainThread:2813698 [wandb_run.py:_restore():2486] restore done
