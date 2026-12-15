@@ -65,7 +65,7 @@ class ParcelDataset(Dataset):
         if normalize_cgdd and cgdd_stats is None and not training:
             raise ValueError("normalize_cgdd=True requires cgdd_stats (compute them on the training dataset).")
 
-        self.n_classes = meta['labels']['num_classes']
+        self.n_classes = meta['labels']['n_classes']
         # band positions in band value arrays
         self.band_locs = np.array([meta['bands'].index(band) for band in bands])
         # temperature variable positions in cell climate data array
@@ -192,7 +192,6 @@ class ParcelDataset(Dataset):
             
             h = {
                 'd_idx': np.load(os.path.join(y_obs_dir, 'd_idx.npy'), mmap_mode= 'r'),
-                'doy': np.load(os.path.join(y_obs_dir, 'doy.npy'), mmap_mode= 'r'),
                 'n_clear_px': np.load(os.path.join(y_obs_dir, 'n_clear_px.npy'), mmap_mode= 'r'),
                 'band_vals': np.load(os.path.join(y_obs_dir, f's2_bands_{self.acq_type}.npy'), mmap_mode= 'r'),
                 'cl_table': np.load(os.path.join(y_dir, 'cl_table.npy'), mmap_mode= 'r')
@@ -257,8 +256,8 @@ class ParcelDataset(Dataset):
         n_px       = y_parcels['n_pxs'][p_idx]
         n_clear_px = data['n_clear_px'][start:end]
         clear_frac = n_clear_px / np.maximum(n_px, 1)
-        doy        = data['doy'][start:end]
-        cgdd       = data['cl_table'][cell_idx, d_idx, self.cgdd_loc]
+        doy        = d_idx - 101
+        cgdd       = data['cl_table'][cell_idx, d_idx, self.cgdd_loc] - data['cl_table'][cell_idx, 101, self.cgdd_loc]
         if self.temp_var == 'cgdd_seasonal':
             cgdd_seasonal = data['cl_table'][cell_idx, d_idx, self.temp_var_loc]
         band_vals  = data['band_vals'][start:end][:, self.band_locs]

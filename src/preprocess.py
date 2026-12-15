@@ -47,14 +47,14 @@ def map_lnf_codes_to_labels(label_sheet_file, label_col= 'Crop_Label'):
 
     # map labels to integer ids
     label_map = {label: i+1 for i, label in enumerate(label_sheet[label_col].unique())}
-    num_classes = len(label_map) + 1
+    n_classes = len(label_map) + 1
 
     # assign integers to LNF codes
     target_map = {0: 0, -1: 0}
     for _, row in label_sheet.iterrows():
         target_map[int(row['LNF_code'])] = label_map[row[label_col]]
 
-    return label_map, target_map, num_classes
+    return label_map, target_map, n_classes
 
 
 def generate_gdd_vars(year, window, cl, t_var= 'TabsD', t_base= 0.0):
@@ -73,7 +73,7 @@ def generate_gdd_vars(year, window, cl, t_var= 'TabsD', t_base= 0.0):
     
     return cl[[*CL_KEYS, 'date', 'gdd', 'cgdd', 'cgdd_seasonal']]
 
-def build_climate_lookup_table(cl, window, num_days):
+def build_climate_lookup_table(cl, window, n_days):
     """Build climate data lookup table by date and MeteoSwiss 1 km grid cell."""
     cl = cl.sort_values([*CL_KEYS, 'date']).copy()
 
@@ -90,7 +90,7 @@ def build_climate_lookup_table(cl, window, num_days):
     d_idx = (cl['date'] - pd.Timestamp(window[0])).dt.days.to_numpy()
 
     # build lookup table
-    tab = np.full((len(cells), num_days, len(CL_DATA)), np.nan, dtype= np.float32)
+    tab = np.full((len(cells), n_days, len(CL_DATA)), np.nan, dtype= np.float32)
     for i, cl_var in enumerate(CL_DATA):
         tab[cell_idx, d_idx, i] = cl[cl_var].to_numpy(dtype= np.float32)
 
@@ -127,7 +127,7 @@ def build_gdd_anomalies(args):
         np.save(os.path.join(args.cache_dir, str(year), 'gdd_anom.npy'), gdd_anom)
 
 
-def process_obs_batch(b, kept_ids, window, num_days):
+def process_obs_batch(b, kept_ids, window, n_days):
     # map parcel ids to index in kept ids, -1 if parcel was dropped
     p_idx = arrow_to_numpy(
         pc.fill_null(pc.index_in(b.column('parcel_id'), value_set= kept_ids), -1),
@@ -140,7 +140,7 @@ def process_obs_batch(b, kept_ids, window, num_days):
 
 
     # kept parcel identifier
-    keep = (p_idx >= 0) & (d_idx >= 0) & (d_idx < num_days)
+    keep = (p_idx >= 0) & (d_idx >= 0) & (d_idx < n_days)
 
     return p_idx, keep, d_idx
 
@@ -151,7 +151,7 @@ def load_and_cache_year(tar, year, args, target_map, acq_types, s2_bands):
     os.makedirs(os.path.join(out_path, 'observations'), exist_ok= True)
 
     window = (f'{year - 1}-09-21', f'{year}-12-20')
-    num_days = (pd.Timestamp(window[1]) - pd.Timestamp(window[0])).days + 1
+    n_days = (pd.Timestamp(window[1]) - pd.Timestamp(window[0])).days + 1
 
     
     # ------ Daily climate data ------------------------------------ #
@@ -169,7 +169,7 @@ def load_and_cache_year(tar, year, args, target_map, acq_types, s2_bands):
     cl = cl.merge(gdd_vars, on= [*CL_KEYS, 'date'])
 
     # build and save climate lookup table
-    cl_tab, cells = build_climate_lookup_table(cl, window, num_days)
+    cl_tab, cells = build_climate_lookup_table(cl, window, n_days)
     np.save(os.path.join(out_path, 'cl_table.npy'), cl_tab)
     cells.to_parquet(os.path.join(out_path, 'cells.parquet'), index= False)
 
@@ -187,7 +187,7 @@ def load_and_cache_year(tar, year, args, target_map, acq_types, s2_bands):
     p = p[(p['drop_reason'] == 'none') & (p['n_px'] > 0) & (p['label'] != -1) & (p['has_cl_data'])]
     p = p.reset_index(drop= True)
     kept_ids = pa.array(p['parcel_id'].to_numpy(), type= pa.string())  # already unique since parcel_id is unique
-    num_parcels = len(p)
+    n_parcels = len(p)
 
     p[P_DATA].to_parquet(os.path.join(out_path, 'parcels.parquet'), index= False)
 
@@ -195,31 +195,29 @@ def load_and_cache_year(tar, year, args, target_map, acq_types, s2_bands):
     # ------ Observations ------------------------------------ #
 
     # get number of observations per parcel
-    p_num_obs = np.zeros(num_parcels, dtype= np.int64)
+    p_n_obs = np.zeros(n_parcels, dtype= np.int64)
     for b in batch_parquet(tar, args.tar_root, f'observations/{year}.parquet', ['parcel_id', 'date']):
-        p_idx, keep, _ = process_obs_batch(b, kept_ids, window, num_days)
-        p_num_obs += np.bincount(p_idx[keep], minlength= num_parcels)
+        p_idx, keep, _ = process_obs_batch(b, kept_ids, window, n_days)
+        p_n_obs += np.bincount(p_idx[keep], minlength= n_parcels)
     
-    p_obs_start = np.concatenate(([0], np.cumsum(p_num_obs)), dtype= np.int64)
-    num_obs = int(p_num_obs.sum())
+    p_obs_start = np.concatenate(([0], np.cumsum(p_n_obs)), dtype= np.int64)
+    n_obs = int(p_n_obs.sum())
 
     # initialize memory maps for storing observation data
     mm_d_idx = np.lib.format.open_memmap(os.path.join(out_path, 'observations/d_idx.npy'), mode= 'w+', 
-                                         dtype= np.int16, shape= (num_obs,))
-    mm_doy   = np.lib.format.open_memmap(os.path.join(out_path, 'observations/doy.npy'), mode= 'w+', 
-                                         dtype= np.int16, shape= (num_obs,))
+                                         dtype= np.int16, shape= (n_obs,))
     mm_n_clr = np.lib.format.open_memmap(os.path.join(out_path, 'observations/n_clear_px.npy'), mode= 'w+', 
-                                         dtype= np.int32, shape= (num_obs,))
+                                         dtype= np.int32, shape= (n_obs,))
     mm_bands = {acq_type: np.lib.format.open_memmap(os.path.join(out_path, f'observations/s2_bands_{acq_type}.npy'), mode= 'w+', 
-                                                    dtype= np.float32, shape= (num_obs, len(args.bands))) 
+                                                    dtype= np.float32, shape= (n_obs, len(args.bands))) 
                 for acq_type in acq_types}
-    mms = (mm_d_idx, mm_doy, mm_n_clr, *mm_bands.values())
+    mms = (mm_d_idx, mm_n_clr, *mm_bands.values())
 
     # track number of observations written so far per parcel
-    p_obs_written = np.zeros(num_parcels, dtype= np.int64)
+    p_obs_written = np.zeros(n_parcels, dtype= np.int64)
     # fill memory maps
-    for b in batch_parquet(tar, args.tar_root, f'observations/{year}.parquet', ['parcel_id', 'date', 'doy', 'n_clear_px'] + s2_bands):
-        p_idx, keep, d_idx = process_obs_batch(b, kept_ids, window, num_days)
+    for b in batch_parquet(tar, args.tar_root, f'observations/{year}.parquet', ['parcel_id', 'date', 'n_clear_px'] + s2_bands):
+        p_idx, keep, d_idx = process_obs_batch(b, kept_ids, window, n_days)
         
         if not keep.any():
             continue
@@ -241,7 +239,6 @@ def load_and_cache_year(tar, year, args, target_map, acq_types, s2_bands):
         write_locs = p_obs_start[b_p] + p_obs_written[b_p] + local_pos
         # write to memory-maps
         mm_d_idx[write_locs] = d_idx[keep][b_sort_locs]
-        mm_doy[write_locs] = arrow_to_numpy(b.column('doy'), dtype= np.int32)[keep][b_sort_locs]
         mm_n_clr[write_locs] = arrow_to_numpy(b.column('n_clear_px'), dtype= np.int32)[keep][b_sort_locs]
         for acq_type in acq_types:
             mm_bands[acq_type][write_locs] = np.stack([
@@ -252,7 +249,7 @@ def load_and_cache_year(tar, year, args, target_map, acq_types, s2_bands):
         # update observations written per parcel
         p_obs_written[b_p[starts]] += lens
     
-    assert (p_obs_written == p_num_obs).all(), "Missing observations in write."
+    assert (p_obs_written == p_n_obs).all(), "Missing observations in write."
     for mm in mms:
         mm.flush()
     np.save(os.path.join(out_path, 'observations/parcel_starts.npy'), p_obs_start)
@@ -260,17 +257,17 @@ def load_and_cache_year(tar, year, args, target_map, acq_types, s2_bands):
     meta = {
         'year': year,
         'window': window,
-        'num_days': num_days,
-        'num_parcels': num_parcels,
-        'num_obs': num_obs,
-        'num_cells': len(cells)
+        'n_days': n_days,
+        'n_parcels': n_parcels,
+        'n_obs': n_obs,
+        'n_cells': len(cells)
     }
     with open(os.path.join(out_path, 'meta.json'), 'w') as f:
         json.dump(meta, f, indent= 2)
 
 
 def main(args):
-    label_map, target_map, num_classes = map_lnf_codes_to_labels(args.label_sheet, args.label_col)
+    label_map, target_map, n_classes = map_lnf_codes_to_labels(args.label_sheet, args.label_col)
     with open(os.path.join(args.cache_dir, 'label_map.json'), 'w') as f:
         json.dump(label_map, f)
 
@@ -287,7 +284,7 @@ def main(args):
         'labels': {
             'source_col': args.label_col,
             'background_label': 0,
-            'num_classes': num_classes
+            'n_classes': n_classes
         },
         'acq_types': acq_types,
         'bands': args.bands,
