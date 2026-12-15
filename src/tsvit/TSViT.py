@@ -37,7 +37,7 @@ class TSViT(nn.Module):
         self.n_patches_1d = self.image_size // self.patch_size
         self.n_patches = self.n_patches_1d**2
         self.n_channels = model_config['n_channels']
-        self.n_time_channels = model_config['n_time_channels']
+        self.n_temporal_channels = model_config['n_temporal_channels']
         self.n_frames = model_config['n_frames']
         self.n_classes = model_config['n_classes']
         self.dim = model_config['dim']
@@ -56,11 +56,11 @@ class TSViT(nn.Module):
         stride = (1, self.patch_size, self.patch_size)
         self.to_patch_embedding = nn.Conv3d(self.n_channels, self.dim, kernel_size= kernel_size, stride= stride)
 
-        if self.n_time_channels > 0:
+        if self.n_temporal_channels > 0:
             self.to_temporal_embedding = SinusoidalPositionalEncoder(self.dim)
 
         # temporal encoder
-        if self.n_time_channels == 0:
+        if self.n_temporal_channels == 0:
             self.temporal_pos_embedding = nn.Parameter(torch.randn(1, 1, self.n_frames, self.dim))
             nn.init.normal_(self.temporal_pos_embedding, std= 0.02)
         self.temporal_token = nn.Parameter(torch.randn(1, self.n_classes, self.dim))
@@ -100,9 +100,9 @@ class TSViT(nn.Module):
         # --- Preprocessing --------- #
 
         x = x.permute(0, 4, 1, 2, 3)                    # (B, C+P, T, H, W)
-        if self.n_time_channels > 0:
-            xt = x[:, -self.n_time_channels:, :, 0, 0]  # (B, P, T)        temporal features
-            x  = x[:, :-self.n_time_channels, :]        # (B, C, T, H, W)  spectral features
+        if self.n_temporal_channels > 0:
+            xt = x[:, -self.n_temporal_channels:, :, 0, 0]  # (B, P, T)        temporal features
+            x  = x[:, :-self.n_temporal_channels, :]        # (B, C, T, H, W)  spectral features
         else:
             xt = None
         
@@ -112,10 +112,10 @@ class TSViT(nn.Module):
                  .reshape(B, self.n_patches, T, self.dim))  # (B, N, T, d)
         # project temporal features into embedding space
         if xt is not None:
-            xt = xt.reshape(B*self.n_time_channels, T)             # (B*P, T)
-            xt = self.to_temporal_embedding(xt)                    # (B*P, T, d)
-            xt = xt.reshape(B, self.n_time_channels, T, self.dim)  # (B, P, T, d)
-            xt = xt.mean(dim= 1).unsqueeze(1)                      # (B, 1, T, d)
+            xt = xt.reshape(B*self.n_temporal_channels, T)             # (B*P, T)
+            xt = self.to_temporal_embedding(xt)                        # (B*P, T, d)
+            xt = xt.reshape(B, self.n_temporal_channels, T, self.dim)  # (B, P, T, d)
+            xt = xt.mean(dim= 1).unsqueeze(1)                          # (B, 1, T, d)
 
         
         # --- Temporal Transformer --------- #

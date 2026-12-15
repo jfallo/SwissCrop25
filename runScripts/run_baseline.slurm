@@ -15,8 +15,8 @@ cd $HOME/SwissCrop25
 export OMP_NUM_THREADS=1
 
 SEEDS=(42 43 44)
-CONFIGS=("doy:--use_pe" "doy_t3s:--use_pe --use_thermal_subsampling" "cgdd:--use_tpe"
-         "cgdd_t3s:--use_tpe --use_thermal_subsampling")
+CONFIGS=("doy:--use_time_pe" "doy_t3s:--use_time_pe --use_thermal_subsampling" 
+         "cgdd:--use_thermal_pe" "cgdd_t3s:--use_thermal_pe --use_thermal_subsampling")
 
 N_CONFIGS=${#CONFIGS[@]}
 SEED=${SEEDS[$((SLURM_ARRAY_TASK_ID / N_CONFIGS))]}

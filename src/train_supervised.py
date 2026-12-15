@@ -31,8 +31,8 @@ parser.add_argument('--heads', type= int, default= 4)
 parser.add_argument('--dim_head', type= int, default= 32)
 parser.add_argument('--dropout', type= float, default= 0.1)
 parser.add_argument('--scale_dim', type= int, default= 4)
-parser.add_argument('--use_pe', action= 'store_true')
-parser.add_argument('--use_tpe', action= 'store_true')
+parser.add_argument('--use_time_pe', action= 'store_true')
+parser.add_argument('--use_thermal_pe', action= 'store_true')
 
 # data parameters
 parser.add_argument('--num_workers', type= int, default= 4)
@@ -93,7 +93,7 @@ parser.add_argument('--log_steps', type= int, default= 50,
                     help= "Training steps between wandb logs.")
 
 
-def build_input(batch, device, use_pe, use_tpe):
+def build_input(batch, device, use_time_pe, use_thermal_pe):
     """Builds batched input for TSViT from a dataset batch. Invalid observations are dropped."""
     mask = batch['mask']
     keep = mask.any(dim= 1)
@@ -101,14 +101,14 @@ def build_input(batch, device, use_pe, use_tpe):
         return None, None, None
 
     band_vals = batch['band_vals'][keep]
-    if use_pe and use_tpe:
+    if use_time_pe and use_thermal_pe:
         doy = batch['doy'][keep]
         cgdd = batch['cgdd'][keep]
         x = torch.cat([band_vals, doy.unsqueeze(-1), cgdd.unsqueeze(-1)], dim= -1)[:, :, None, None, :]
-    elif use_pe:
+    elif use_time_pe:
         doy = batch['doy'][keep]
         x = torch.cat([band_vals, doy.unsqueeze(-1)], dim= -1)[:, :, None, None, :]
-    elif use_tpe:
+    elif use_thermal_pe:
         cgdd = batch['cgdd'][keep]
         x = torch.cat([band_vals, cgdd.unsqueeze(-1)], dim= -1)[:, :, None, None, :]
     else:
@@ -129,7 +129,7 @@ def evaluate(model, loader, class_weights, args, device, n_classes):
         
     loss, denom = torch.zeros((), device= device), torch.zeros((), device= device)
     for batch in loader:
-        x, y, padding = build_input(batch, device, args.use_pe, args.use_tpe)
+        x, y, padding = build_input(batch, device, args.use_time_pe, args.use_thermal_pe)
         if x is None:
             continue
         n_px = batch['n_px'][batch['mask'].any(dim= 1)].to(device)
@@ -169,7 +169,7 @@ def iterate(model, optimizer, scheduler, loader, class_weights, args, device, ep
     for step, batch in enumerate(loader):
         wait_time += time.time() - load_time
 
-        x, y, padding = build_input(batch, device, args.use_pe, args.use_tpe)
+        x, y, padding = build_input(batch, device, args.use_time_pe, args.use_thermal_pe)
         if x is not None:
             logits, _ = model(x, padding)
             batch_loss = F.cross_entropy(logits, y, weight= class_weights)
@@ -272,9 +272,9 @@ def main():
 
     # ------ Model ------------------------------------ #
     
-    n_time_channels = int(args.use_pe) + int(args.use_tpe)
+    n_temporal_channels = int(args.use_time_pe) + int(args.use_thermal_pe)
     model_config = dict(img_res= args.img_res, patch_size= args.patch_size,
-                        n_channels= len(args.bands), n_time_channels= n_time_channels,
+                        n_channels= len(args.bands), n_temporal_channels= n_temporal_channels,
                         n_classes= n_classes, n_frames= args.max_seq_len,
                         dim= args.dim, temporal_depth= args.temporal_depth, spatial_depth= args.spatial_depth,
                         heads= args.heads, dim_head= args.dim_head,

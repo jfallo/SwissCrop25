@@ -30,7 +30,7 @@ echo "config $NAME | seed $SEED | node $(hostname)"
 apptainer exec --nv conda.sif python src/train_supervised.py \
     --seed $SEED --res_dir storage/tune/$NAME/seed$SEED \
     --num_workers $((SLURM_CPUS_PER_TASK - 1)) \
-    --use_tpe --use_thermal_subsampling \
+    --use_thermal_pe --use_thermal_subsampling \
     $FLAGS \
     --use_class_balance_loss \
     --wandb_mode offline

@@ -15,9 +15,10 @@ cd $HOME/SwissCrop25
 export OMP_NUM_THREADS=1
 
 SEEDS=(42 43 44)
-CONFIGS=("doy:--use_pe" "cgdd:--use_tpe" "doy_cgdd:--use_pe --use_tpe"
-         "cgdd_seasonal:--temp_var cgdd_seasonal --use_tpe"
-         "doy_cgdd_seasonal:--temp_var cgdd_seasonal --use_pe --use_tpe")
+CONFIGS=("doy:--use_time_pe" "cgdd:--use_thermal_pe" 
+         "doy_cgdd:--use_time_pe --use_thermal_pe"
+         "cgdd_seasonal:--temp_var cgdd_seasonal --use_thermal_pe"
+         "doy_cgdd_seasonal:--temp_var cgdd_seasonal --use_time_pe --use_thermal_pe")
 
 N_CONFIGS=${#CONFIGS[@]}
 SEED=${SEEDS[$((SLURM_ARRAY_TASK_ID / N_CONFIGS))]}
