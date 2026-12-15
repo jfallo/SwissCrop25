@@ -57,7 +57,6 @@ class TSViT(nn.Module):
         self.to_patch_embedding = nn.Conv3d(self.n_channels, self.dim, kernel_size= kernel_size, stride= stride)
 
         if self.n_time_channels > 0:
-            self.pe_scale = nn.Parameter(torch.tensor(0.1))
             self.to_temporal_embedding = SinusoidalPositionalEncoder(self.dim)
 
         # temporal encoder
@@ -114,7 +113,7 @@ class TSViT(nn.Module):
         # project temporal features into embedding space
         if xt is not None:
             xt = xt.reshape(B*self.n_time_channels, T)             # (B*P, T)
-            xt = self.to_temporal_embedding(xt) * self.pe_scale    # (B*P, T, d)
+            xt = self.to_temporal_embedding(xt)                    # (B*P, T, d)
             xt = xt.reshape(B, self.n_time_channels, T, self.dim)  # (B, P, T, d)
             xt = xt.mean(dim= 1).unsqueeze(1)                      # (B, 1, T, d)
 

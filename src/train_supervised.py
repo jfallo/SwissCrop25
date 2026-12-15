@@ -282,16 +282,7 @@ def main():
     model = TSViT(model_config).to(device)
     
     class_weights = torch.tensor(train_ds.get_class_weights(args.beta_class_balance), device= device, dtype= torch.float32) if args.use_class_balance_loss else None
-
-    decay, no_decay = [], []
-    for name, param in model.named_parameters():
-        (no_decay if name.endswith('pe_scale') else decay).append(param)
-    optimizer = torch.optim.AdamW(
-        [{'params': decay,    'weight_decay': args.weight_decay},
-         {'params': no_decay, 'weight_decay': 0.0}], 
-        lr= args.lr
-    )
-    
+    optimizer = torch.optim.AdamW(model.parameters(), lr= args.lr, weight_decay= args.weight_decay)
     batches_per_epoch = len(train_loader)
     total_steps = args.epochs * math.ceil(batches_per_epoch / args.accumulate_steps)
     warmup_steps = max(1, int(args.pct_start * total_steps))
