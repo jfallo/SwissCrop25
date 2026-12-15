@@ -19,7 +19,7 @@ class ParcelDataset(Dataset):
         max_seq_len= 24,
         use_thermal_subsampling= False,
         use_random_subsampling= False,
-        normalize_doy= True, normalize_cgdd= True,
+        normalize_doy= False, normalize_cgdd= False,
         training= False
     ):
         self.cache_dir            = cache_dir
@@ -59,7 +59,7 @@ class ParcelDataset(Dataset):
         assert acq_type in meta['acq_types'], f"Acquisition type {acq_type} not in cached data."
         for band in bands:
             assert band in meta['bands'], f"Band {band} not in cached data."
-        assert self.temp_var in meta['cl_data'], f"Temperature variable {self.temp_var} not in cached data."
+        assert temp_var in ('cgdd', 'cgdd_seasonal'), f"Temperature variable {self.temp_var} not in cached data."
         if normalize_doy and doy_stats is None and not training:
             raise ValueError("normalize_doy=True requires doy_stats (compute them on the training dataset).")
         if normalize_cgdd and cgdd_stats is None and not training:

@@ -28,8 +28,9 @@ def batch_parquet(tar, root, parquet_path, columns= None, batch_size= 2_000_000)
     member = tar.extractfile(f'{root}/{parquet_path}')
     if member is None:
         raise FileNotFoundError(f'Could not find {parquet_path} in TAR archive.')
-    pf = pq.ParquetFile(member)
-    yield from pf.iter_batches(batch_size= batch_size, columns= columns)
+    with member:
+        pf = pq.ParquetFile(member)
+        yield from pf.iter_batches(batch_size= batch_size, columns= columns)
 
 def arrow_to_numpy(arr, dtype= None):
     """Convert Arrow array to NumPy."""
