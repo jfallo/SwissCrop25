@@ -7,7 +7,7 @@
 #SBATCH --mem=64G
 #SBATCH --gpus=1
 #SBATCH --array=0-3
-#SBATCH --output=logs/%x_%A_%a.out
+#SBATCH --output=logs/%x/%A_%a.out
 
 module load apptainer
 
@@ -15,8 +15,8 @@ cd $HOME/SwissCrop25
 export OMP_NUM_THREADS=1
 
 SEEDS=(42 43 44)
-CONFIGS=("tsvit:--use_pe" "t3s:--use_pe --use_thermal_subsampling" "tpe:--use_tpe"
-         "t3s_tpe:--use_tpe --use_thermal_subsampling")
+CONFIGS=("doy:--use_pe" "doy_t3s:--use_pe --use_thermal_subsampling" "cgdd:--use_tpe"
+         "cgdd_t3s:--use_tpe --use_thermal_subsampling")
 
 N_CONFIGS=${#CONFIGS[@]}
 SEED=${SEEDS[$((SLURM_ARRAY_TASK_ID / N_CONFIGS))]}

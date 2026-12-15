@@ -1,13 +1,13 @@
 #!/usr/bin/bash -l
 
-#SBATCH --job-name=tune_hyperparams
+#SBATCH --job-name=tune
 #SBATCH --time=0-08:00:00
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=8
 #SBATCH --mem=64G
 #SBATCH --gpus=1
 #SBATCH --array=0-11
-#SBATCH --output=logs/%x_%A_%a.out
+#SBATCH --output=logs/%x/%A_%a.out
 
 module load apptainer
 

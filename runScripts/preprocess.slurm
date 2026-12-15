@@ -5,7 +5,7 @@
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=4
 #SBATCH --mem=24G
-#SBATCH --output=logs/%x_%j.out
+#SBATCH --output=logs/%x/%j.out
 
 set -e
 module load apptainer
