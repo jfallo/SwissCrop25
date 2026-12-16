@@ -49,7 +49,7 @@ class TSViT(nn.Module):
         self.scale_dim = model_config['scale_dim']
         self.pe_scale = model_config.get('pe_scale', 1.0)
         self.adversarial_head = model_config.get('adversarial_head', False)
-        self.tap_layer = model_config.get('tap_layer', max(1, self.temporal_depth // 2))
+        self.tap_layer = model_config.get('tap_layer', self.temporal_depth)
         self.f_dim = model_config.get('f_dim', 64)
         
         # patch encoder
