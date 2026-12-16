@@ -47,6 +47,7 @@ class TSViT(nn.Module):
         self.dim_head = model_config['dim_head']
         self.dropout = model_config['dropout']
         self.scale_dim = model_config['scale_dim']
+        self.pe_scale = model_config.get('pe_scale', 1.0)
         self.adversarial_head = model_config.get('adversarial_head', False)
         self.tap_layer = model_config.get('tap_layer', max(1, self.temporal_depth // 2))
         self.f_dim = model_config.get('f_dim', 64)
@@ -113,7 +114,7 @@ class TSViT(nn.Module):
         # project temporal features into embedding space
         if xt is not None:
             xt = xt.reshape(B*self.n_temporal_channels, T)             # (B*P, T)
-            xt = self.to_temporal_embedding(xt)                        # (B*P, T, d)
+            xt = self.to_temporal_embedding(xt * self.pe_scale)        # (B*P, T, d)
             xt = xt.reshape(B, self.n_temporal_channels, T, self.dim)  # (B, P, T, d)
             xt = xt.mean(dim= 1).unsqueeze(1)                          # (B, 1, T, d)
 

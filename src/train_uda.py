@@ -36,6 +36,7 @@ parser.add_argument('--tap_layer', type= int, default= 4)
 parser.add_argument('--f_dim', type= int, default= 64)
 parser.add_argument('--use_time_pe', action= 'store_true')
 parser.add_argument('--use_thermal_pe', action= 'store_true')
+parser.add_argument('--pe_scale', type= float, default= 1.0)
 
 # data parameters
 parser.add_argument('--num_workers', type= int, default= 4)
@@ -320,6 +321,7 @@ def main():
                         dim= args.dim, temporal_depth= args.temporal_depth, spatial_depth= args.spatial_depth,
                         heads= args.heads, dim_head= args.dim_head,
                         dropout= args.dropout, scale_dim= args.scale_dim,
+                        pe_scale= args.pe_scale,
                         adversarial_head= args.adversarial_head, tap_layer= args.tap_layer, f_dim= args.f_dim)
     model = TSViT(model_config).to(device)
     
