@@ -1,0 +1,273 @@
+_wandb:
+    value:
+        cli_version: 0.31.2
+        e:
+            01a27df5-8482-716b-b811-46a7a68ac9d4:
+                args:
+                    - --seed
+                    - "42"
+                    - --res_dir
+                    - storage/baseline_from_jan1/cgdd_t3s/seed42
+                    - --num_workers
+                    - "7"
+                    - --use_thermal_pe
+                    - --use_thermal_subsampling
+                    - --use_class_balance_loss
+                    - --wandb_mode
+                    - offline
+                codePath: src/train_supervised.py
+                codePathLocal: src/train_supervised.py
+                cpu:
+                    model: AMD EPYC 9565 72-Core Processor
+                cpu_count: 144
+                cpu_count_logical: 288
+                cudaVersion: "13.0"
+                disk:
+                    /:
+                        total: "67108864"
+                        used: "12288"
+                executable: /opt/conda/envs/venv/bin/python
+                git:
+                    commit: 6dd5146ad2bdbe0dd466c483eff71cffc14abd41
+                    remote: https://github.com/jfallo/SwissCrop25
+                gpu: NVIDIA H200
+                gpu_count: 1
+                gpu_nvidia:
+                    - architecture: Hopper
+                      cudaCores: 16896
+                      memoryTotal: "150754820096"
+                      name: NVIDIA H200
+                      numaNode: 0
+                      pciBusId: "00000000:04:00.0"
+                      uuid: GPU-af1f86fa-065a-0cee-3fb0-a58673e88cca
+                host: u24-chaihm0-651
+                memory:
+                    total: "2164027609088"
+                os: Linux-6.8.0-151-generic-x86_64-with-glibc2.39
+                program: /home/jfallo/SwissCrop25/src/train_supervised.py
+                python: CPython 3.12.16
+                root: storage/baseline_from_jan1/cgdd_t3s/seed42
+                slurm:
+                    array_job_id: "10211862"
+                    array_task_count: "4"
+                    array_task_id: "3"
+                    array_task_max: "3"
+                    array_task_min: "0"
+                    array_task_step: "1"
+                    cluster_name: cluster
+                    conf: /etc/slurm/slurm.conf
+                    cpus_on_node: "8"
+                    cpus_per_task: "8"
+                    gpus: "1"
+                    gpus_on_node: "1"
+                    gtids: "0"
+                    job_account: wegner.ics.uzh
+                    job_cpus_per_node: "8"
+                    job_end_time: "1797418580"
+                    job_exclusive: "NO"
+                    job_gid: "646318983"
+                    job_gpus: "1"
+                    job_id: "10211862"
+                    job_name: run_baseline
+                    job_nodelist: u24-chaihm0-651
+                    job_num_nodes: "1"
+                    job_oversubscribe: "NO"
+                    job_partition: standard
+                    job_qos: normal
+                    job_sluid: sF39M9X07ZRJ00
+                    job_start_time: "1797389780"
+                    job_uid: "646318983"
+                    job_user: jfallo
+                    jobid: "10211862"
+                    localid: "0"
+                    mem_per_node: "65536"
+                    nnodes: "1"
+                    nodeid: "0"
+                    nodelist: u24-chaihm0-651
+                    nprocs: "1"
+                    ntasks: "1"
+                    oom_kill_step: "0"
+                    prio_process: "0"
+                    procid: "0"
+                    script_context: prolog_task
+                    step_id: "-5"
+                    stepid: "-5"
+                    submit_dir: /home/jfallo/SwissCrop25
+                    submit_host: u24-login-3
+                    task_pid: "2825847"
+                    tasks_per_node: "1"
+                    topology_addr: u24-chaihm0-651
+                    topology_addr_pattern: node
+                    tres_per_task: cpu=8
+                startedAt: "2026-12-16T02:58:08.656320Z"
+                writerId: 01a27cc9-2e42-7e14-befb-89ec83305f06
+        m:
+            - "1": global_step
+              "6":
+                - 3
+              "7": []
+            - "2": '*'
+              "5": 1
+              "6":
+                - 1
+              "7": []
+        python_version: 3.12.16
+        t:
+            "1":
+                - 1
+            "2":
+                - 1
+            "3":
+                - 2
+                - 4
+                - 7
+                - 13
+                - 16
+                - 76
+                - 62
+                - 78
+            "4": 3.12.16
+            "5": 0.31.2
+            "8":
+                - 17
+            "12": 0.31.2
+            "13": linux-x86_64
+accumulate_steps:
+    value: 1
+acq_type:
+    value: clear
+bands:
+    value:
+        - B02
+        - B03
+        - B04
+        - B05
+        - B06
+        - B07
+        - B08
+        - B8A
+        - B11
+        - B12
+batch_size:
+    value: 512
+batches_per_epoch:
+    value: 12372
+beta_class_balance:
+    value: 0.9999
+cache_dir:
+    value: data/cache
+device:
+    value: cuda
+dim:
+    value: 128
+dim_head:
+    value: 32
+display_steps:
+    value: 500
+drop_overlay:
+    value: false
+dropout:
+    value: 0.1
+epochs:
+    value: 15
+eval_every:
+    value: 1
+eval_only:
+    value: false
+gpu:
+    value: NVIDIA H200
+grad_clip:
+    value: 1
+heads:
+    value: 4
+host:
+    value: u24-chaihm0-651
+ignore_background:
+    value: false
+img_res:
+    value: 1
+job_id:
+    value: "10211862"
+keep_invalid:
+    value: false
+log_steps:
+    value: 50
+lr:
+    value: 0.001
+lr_end:
+    value: 1e-07
+lr_start:
+    value: 0.0001
+max_seq_len:
+    value: 36
+min_clear_frac:
+    value: 0
+min_delta:
+    value: 0
+min_purity:
+    value: 0.9
+min_px:
+    value: 1
+n_classes:
+    value: 71
+n_test:
+    value: 1433648
+n_train:
+    value: 6334289
+n_val:
+    value: 1420634
+normalize_cgdd:
+    value: false
+normalize_doy:
+    value: false
+num_workers:
+    value: 7
+patch_size:
+    value: 1
+patience:
+    value: 5
+pct_start:
+    value: 0.05
+rdm_seed:
+    value: 6666
+res_dir:
+    value: storage/baseline_from_jan1/cgdd_t3s/seed42
+scale_dim:
+    value: 4
+seed:
+    value: 42
+select_metric:
+    value: mIoU
+spatial_depth:
+    value: 0
+temp_var:
+    value: cgdd
+temporal_depth:
+    value: 4
+test_year:
+    value: 2024
+train_years:
+    value:
+        - 2019
+        - 2020
+        - 2021
+        - 2022
+        - 2025
+use_class_balance_loss:
+    value: true
+use_random_subsampling:
+    value: false
+use_thermal_pe:
+    value: true
+use_thermal_subsampling:
+    value: true
+use_time_pe:
+    value: false
+val_year:
+    value: 2023
+wandb_mode:
+    value: offline
+wandb_project:
+    value: SwissCrop25
+weight_decay:
+    value: 0.05
