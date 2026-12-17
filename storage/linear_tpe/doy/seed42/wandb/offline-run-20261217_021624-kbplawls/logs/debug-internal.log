@@ -1,0 +1,12 @@
+{"time":"2026-12-17T02:16:24.81322655+01:00","level":"INFO","msg":"wandb-core"}
+{"time":"2026-12-17T02:16:24.813250165+01:00","level":"INFO","msg":"stream: starting","core version":"0.31.2"}
+{"time":"2026-12-17T02:16:24.813903008+01:00","level":"INFO","msg":"stream: created new stream","id":"kbplawls"}
+{"time":"2026-12-17T02:16:24.814090611+01:00","level":"INFO","msg":"handler: started"}
+{"time":"2026-12-17T02:16:24.814338604+01:00","level":"INFO","msg":"stream: started"}
+{"time":"2026-12-17T02:16:24.814343322+01:00","level":"INFO","msg":"writer: started","stream_id":"kbplawls"}
+{"time":"2026-12-17T02:16:24.814369551+01:00","level":"INFO","msg":"sender: started"}
+{"time":"2026-12-17T03:30:28.475201424+01:00","level":"INFO","msg":"handler: operation stats","stats":{}}
+{"time":"2026-12-17T03:30:28.482601327+01:00","level":"INFO","msg":"stream: finishing up"}
+{"time":"2026-12-17T03:30:28.482610621+01:00","level":"INFO","msg":"handler: closed"}
+{"time":"2026-12-17T03:30:28.482631833+01:00","level":"INFO","msg":"sender: closed"}
+{"time":"2026-12-17T03:30:28.482635468+01:00","level":"INFO","msg":"stream: all finished"}
