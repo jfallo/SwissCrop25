@@ -18,7 +18,7 @@ SEEDS=(42 43 44)
 SEED=${SEEDS[$SLURM_ARRAY_TASK_ID]}
 
 apptainer exec --nv conda.sif python src/train_uda.py \
-    --seed $SEED --res_dir storage/adversarial/seed$SEED \
+    --seed $SEED --res_dir storage/adversarial/sample_cls_tokens/seed$SEED \
     --num_workers $((SLURM_CPUS_PER_TASK - 1)) \
     --use_thermal_pe --pe_scale 0.1 --use_thermal_subsampling \
     --use_class_balance_loss \
