@@ -25,29 +25,32 @@ def load_latest(latest_path, model, optimizer, scheduler, device):
     scheduler.load_state_dict(latest['scheduler'])
 
     start_epoch = latest['epoch'] + 1
-    history = latest['history']
-    best_loss = latest['best_loss']
-    best_epoch = latest['best_epoch']
-    bad = latest['bad']
+    history     = latest['history']
+    metric      = latest['metric']
+    best_eval   = latest['best_eval']
+    best_epoch  = latest['best_epoch']
+    bad         = latest['bad']
 
-    return start_epoch, history, best_loss, best_epoch, bad
+    return start_epoch, history, metric, best_eval, best_epoch, bad
 
-def save_best(best_path, model, epoch, best_loss, best_epoch):
+def save_best(best_path, model, epoch, metric, best_eval, best_epoch):
     return torch.save({
         'model':      model.state_dict(),
         'epoch':      epoch + 1,
-        'best_loss':  best_loss,
+        'metric':     metric,
+        'best_eval':  best_eval,
         'best_epoch': best_epoch
     }, best_path)
 
-def save_latest(latest_path, model, optimizer, scheduler, epoch, history, best_loss, best_epoch, bad):
+def save_latest(latest_path, model, optimizer, scheduler, epoch, history, metric, best_eval, best_epoch, bad):
     return torch.save({
         'model':      model.state_dict(),
         'optimizer':  optimizer.state_dict(),
         'scheduler':  scheduler.state_dict(),
         'epoch':      epoch,
         'history':    history,
-        'best_loss':  best_loss,
+        'metric':     metric,
+        'best_eval':  best_eval,
         'best_epoch': best_epoch,
         'bad':        bad
     }, latest_path)
@@ -57,7 +60,7 @@ def load_final(final_path, model, device):
 
     model.load_state_dict(final['model'])
 
-    return final['best_loss'], final['best_epoch']
+    return final['metric'], final['best_eval'], final['best_epoch']
 
 def init_wandb(args):
     res_dir = os.path.normpath(args.res_dir)

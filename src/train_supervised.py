@@ -335,7 +335,7 @@ def main():
                 score = sign * eval[args.select_metric]
                 if score < best_score - args.min_delta:
                     best_score, best_eval, best_epoch, n_bad = score, eval[args.select_metric], epoch + 1, 0
-                    save_best(best_path, model, epoch, best_eval, best_epoch)
+                    save_best(best_path, model, epoch, args.select_metric, best_eval, best_epoch)
                 else:
                     n_bad += 1
                     if n_bad >= args.patience:
@@ -347,13 +347,13 @@ def main():
                            'perf/epoch_mins': run_time,
                            **{f'val/{key}': val for key, val in eval.items()}})
             
-            save_latest(latest_path, model, optimizer, scheduler, epoch, history, best_eval, best_epoch, n_bad)
+            save_latest(latest_path, model, optimizer, scheduler, epoch, history, args.select_metric, best_eval, best_epoch, n_bad)
 
 
     # ------ Evaluate final model ------------------------------------ #
 
     final_path = best_path if os.path.exists(best_path) else latest_path
-    best_eval, best_epoch = load_final(final_path, model, device)
+    _, best_eval, best_epoch = load_final(final_path, model, device)
     
     res = {'history': history, 'best_epoch': best_epoch, 'best_eval': best_eval}
     res['eval'], confusion_matrix, confusion_matrix_px = evaluate(model, test_loader, class_weights, args, device, n_classes)

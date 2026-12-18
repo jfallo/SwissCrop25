@@ -149,7 +149,7 @@ def make_single_figure(cm_n, df, class_labels):
 
 def main():
     parser = argparse.ArgumentParser(description= "Confusion matrix figures from train.py outputs.")
-    parser.add_argument('--run', required= True,
+    parser.add_argument('--run_dir', required= True,
                         help= "Visualizes the confusion matrix for given run.")
     #parser.add_argument('--split', choices= ['val', 'test'], default= 'test')
     parser.add_argument('--px', action= 'store_true', 
@@ -163,16 +163,16 @@ def main():
     
     df = load_class_info(args.cache_dir, args.label_sheet, args.label_col)
     idx_order, ordered_df = sort_order(df)
-    class_labels = ordered_df[args.label_col].tolist()
+    class_labels = ordered_df[args.label_col].tolist() + []
 
     fname = f"confusion_matrix{'_px' if args.px else ''}"
     
-    cm = np.load(os.path.join(args.run, f'{fname}.npy')).astype(np.float64)
+    cm = np.load(os.path.join(args.run_dir, f'{fname}.npy')).astype(np.float64)
     cm = row_normalise(cm, idx_order)
 
     print(f"Average recall: {np.nanmean(np.diag(cm)):.1f}%")
     fig = make_single_figure(cm, ordered_df, class_labels)
-    out_path = os.path.join(args.run, f'{fname}.pdf')
+    out_path = os.path.join(args.run_dir, f'{fname}.pdf')
     fig.savefig(out_path, dpi= 200, bbox_inches= 'tight')
     plt.close(fig)
 

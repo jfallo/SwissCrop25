@@ -2,7 +2,7 @@ import torch
 from torch import nn
 from einops import repeat
 
-from .module import PreNorm, FeedForward, Attention, GradientReversalLayer, Projector
+from .module import SinusoidalPositionalEncoder, PreNorm, FeedForward, Attention, GradientReversalLayer, Projector
 
 
 class Transformer(nn.Module):
@@ -58,7 +58,8 @@ class TSViT(nn.Module):
         self.to_patch_embedding = nn.Conv3d(self.n_channels, self.dim, kernel_size= kernel_size, stride= stride)
 
         if self.n_temporal_channels > 0:
-            self.to_temporal_embedding = nn.Linear(self.n_temporal_channels, self.dim)
+            self.to_temporal_embedding = SinusoidalPositionalEncoder(self.dim)
+            #self.to_temporal_embedding = nn.Linear(self.n_temporal_channels, self.dim)
 
         # temporal encoder
         if self.n_temporal_channels == 0:
@@ -113,9 +114,13 @@ class TSViT(nn.Module):
                  .reshape(B, self.n_patches, T, self.dim))  # (B, N, T, d)
         # project temporal features into embedding space
         if xt is not None:
-            xt = xt.permute(0, 2, 1)               # (B, T, P)
-            xt = self.to_temporal_embedding(xt)    # (B, T, d)
-            xt = xt.unsqueeze(1)                   # (B, 1, T, d)
+            xt = xt.reshape(B*self.n_temporal_channels, T)             # (B*P, T)
+            xt = self.to_temporal_embedding(xt * self.pe_scale)        # (B*P, T, d)
+            xt = xt.reshape(B, self.n_temporal_channels, T, self.dim)  # (B, P, T, d)
+            xt = xt.mean(dim= 1).unsqueeze(1)                          # (B, 1, T, d)
+            #xt = xt.permute(0, 2, 1)             # (B, T, P)
+            #xt = self.to_temporal_embedding(xt)  # (B, T, d)
+            #xt = xt.unsqueeze(1)                 # (B, 1, T, d)
 
         
         # --- Temporal Transformer --------- #
