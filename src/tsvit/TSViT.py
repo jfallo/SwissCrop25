@@ -148,9 +148,8 @@ class TSViT(nn.Module):
             z = z[:, :self.n_classes]                                   # (B*N, K, d)
             z = z.reshape(B, self.n_patches, self.n_classes, self.dim)  # (B, N, K, d)
             z = z.mean(dim= 1)                                          # (B, K, d)
-            z = self.adv_norm(self.grl(z))
-            z = z.mean(dim= 1)                                          # (B, d)
-            f = self.projector(z)                                       # (B, f)
+            z = self.adv_norm(self.grl(z))                              # (B, K, d)
+            f = self.projector(z)                                       # (B, K, f)
 
 
         # --- Spatial Transformer --------- #

@@ -81,6 +81,7 @@ parser.add_argument('--select_metric', type= str, default= 'mIoU',
                     choices= ['loss', 'OA', 'mIoU', 'mF1'])
 parser.add_argument('--min_delta', type= float, default= 0.0)
 parser.add_argument('--patience', type= int, default= 5)
+parser.add_argument('--n_tokens', type= int, default= 8)
 parser.add_argument('--minibatch_size', type= int, default= 512)
 parser.add_argument('--tau', type= float, default= 0.1)
 
@@ -161,7 +162,7 @@ def evaluate(model, loader, class_weights, args, device, n_classes):
     return res, confusion_matrix, confusion_matrix_px
 
 
-def iterate(model, optimizer, scheduler, loader, target_iter, class_weights, args, device, epoch, batches_per_epoch):
+def iterate(model, optimizer, scheduler, loader, target_iter, class_weights, args, device, epoch, batches_per_epoch, n_classes):
     model.train()
     optimizer.zero_grad()
 
@@ -198,7 +199,10 @@ def iterate(model, optimizer, scheduler, loader, target_iter, class_weights, arg
                 if x_t is not None:
                     _, f_t = model(x_t, padding_t)
                     f, gdd_anom = torch.cat([f_s, f_t]), torch.cat([gdd_anom_s, gdd_anom_t])
-                    rnc = rank_N_contrast(f, gdd_anom, args.minibatch_size, args.tau)
+
+                    tokens = torch.randperm(n_classes, device= device)[:args.n_tokens]
+                    rnc = torch.stack([rank_N_contrast(f[:, k], gdd_anom, args.minibatch_size, args.tau)
+                                       for k in tokens]).mean()
                         
             loss = (ce + rnc) / args.accumulate_steps
             loss.backward()
@@ -365,7 +369,7 @@ def main():
             
             t0 = time.time()
             train_loss = iterate(model, optimizer, scheduler, source_loader, target_iter, class_weights, 
-                                 args, device, epoch, batches_per_epoch)
+                                 args, device, epoch, batches_per_epoch, n_classes)
             run_time = (time.time() - t0) / 60
             print(f'epoch {epoch + 1}/{args.epochs} | train loss {train_loss:.4f} | {run_time:.1f} mins', flush= True)
             
