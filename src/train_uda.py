@@ -53,7 +53,7 @@ parser.add_argument('--min_purity', type= float, default= 0.9)
 parser.add_argument('--drop_overlay', action= 'store_true')
 parser.add_argument('--keep_invalid', action= 'store_true')
 parser.add_argument('--min_clear_frac', type= float, default= 0.0)
-parser.add_argument('--max_seq_len', type= int, default= 30)
+parser.add_argument('--max_seq_len', type= int, default= 24)
 parser.add_argument('--use_thermal_subsampling', action= 'store_true')
 parser.add_argument('--use_random_subsampling', action= 'store_true')
 parser.add_argument('--ignore_background', action= 'store_true',

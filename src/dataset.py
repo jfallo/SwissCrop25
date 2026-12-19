@@ -213,7 +213,7 @@ class ParcelDataset(Dataset):
         """K equal-width bins over the parcel's own CGDD range, choosing the clearest observation per bin."""
         K = self.max_seq_len
         finite = cgdd[np.isfinite(cgdd)]
-        lo, hi = finite.min(), finite.max()
+        lo, hi = 0.0, finite.max()
         if hi > lo:
             bins = np.minimum(((cgdd[idx] - lo) / (hi - lo) * K).astype(np.int64), K - 1)
         else:
@@ -256,8 +256,8 @@ class ParcelDataset(Dataset):
         n_px       = y_parcels['n_pxs'][p_idx]
         n_clear_px = data['n_clear_px'][start:end]
         clear_frac = n_clear_px / np.maximum(n_px, 1)
-        doy        = d_idx - 101
-        cgdd       = data['cl_table'][cell_idx, d_idx, self.cgdd_loc] - data['cl_table'][cell_idx, 101, self.cgdd_loc]
+        doy        = d_idx
+        cgdd       = data['cl_table'][cell_idx, d_idx, self.cgdd_loc]
         if self.temp_var == 'cgdd_seasonal':
             cgdd_seasonal = data['cl_table'][cell_idx, d_idx, self.temp_var_loc]
         band_vals  = data['band_vals'][start:end][:, self.band_locs]

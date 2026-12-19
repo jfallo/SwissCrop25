@@ -12,6 +12,7 @@ __pycache__/
 .eggs/
 
 # results / outputs
+storage/**/*.pth
 storage/**/*.pt
 storage/**/*.ckpt
 storage/**/*.pdf

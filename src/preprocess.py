@@ -68,7 +68,7 @@ def generate_gdd_vars(year, window, cl, t_var= 'TabsD', t_base= 0.0):
     # accumulate GDD from window start
     cl['cgdd'] = cl['gdd'].groupby(cell).cumsum()
     # accumulate GDD by season, reseting from season starts
-    starts = pd.to_datetime([window[0], f'{year - 1}-12-21', f'{year}-03-21', f'{year}-06-21', f'{year}-09-21']).to_numpy()
+    starts = pd.to_datetime([window[0], f'{year}-03-01', f'{year}-06-01', f'{year}-09-01']).to_numpy()
     season = pd.Series(np.searchsorted(starts, cl['date'].to_numpy(dtype= 'datetime64[ns]'), side= 'right'), index= cl.index)
     cl['cgdd_seasonal'] = cl['gdd'].groupby([*cell, season]).cumsum()
     
@@ -103,7 +103,7 @@ def build_gdd_anomalies(args):
     def load_gdd(year):
         gdd = np.array(np.load(os.path.join(args.cache_dir, str(year), 'cl_table.npy'), mmap_mode= 'r')[:, :, gdd_loc], dtype= np.float32)
         if calendar.isleap(year):
-            gdd = np.delete(gdd, (pd.Timestamp(f'{year}-02-29') - pd.Timestamp(f'{year - 1}-09-21')).days, axis= 1)
+            gdd = np.delete(gdd, (pd.Timestamp(f'{year}-02-29') - pd.Timestamp(f'{year}-01-01')).days, axis= 1)
         return gdd
 
     ref = None
@@ -151,17 +151,14 @@ def load_and_cache_year(tar, year, args, target_map, acq_types, s2_bands):
     os.makedirs(out_path, exist_ok= True)
     os.makedirs(os.path.join(out_path, 'observations'), exist_ok= True)
 
-    window = (f'{year - 1}-09-21', f'{year}-12-20')
+    window = (f'{year}-01-01', f'{year}-12-31')
     n_days = (pd.Timestamp(window[1]) - pd.Timestamp(window[0])).days + 1
 
     
     # ------ Daily climate data ------------------------------------ #
 
     # load climate_daily data in window
-    cl = pd.concat((
-        read_parquet_from_tar(tar, args.tar_root, f'climate_daily/{y}.parquet', columns= [*CL_KEYS, 'date', args.t_var]) 
-        for y in (year - 1, year)), ignore_index= True
-    )
+    cl = read_parquet_from_tar(tar, args.tar_root, f'climate_daily/{year}.parquet', columns= [*CL_KEYS, 'date', args.t_var])
     cl['date'] = pd.to_datetime(cl['date'])
     cl = cl[(cl['date'] >= window[0]) & (cl['date'] <= window[1])]
 

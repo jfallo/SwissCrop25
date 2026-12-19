@@ -4,7 +4,7 @@ import math
 import torch
 import wandb
 
-from utils import per_class_metrics
+from .utils import per_class_metrics
 
 def dann_alpha(p, gamma= 10.0):
     return 2.0 / (1.0 + math.exp(-gamma * p)) - 1.0
