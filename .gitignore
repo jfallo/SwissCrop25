@@ -16,6 +16,7 @@ storage/**/*.pth
 storage/**/*.pt
 storage/**/*.ckpt
 storage/**/*.pdf
+storage/**/wandb/
 core_*
 
 # Data files
