@@ -18,6 +18,7 @@ storage/**/*.ckpt
 storage/**/*.pdf
 storage/**/wandb/
 core_*
+*.png
 
 # Data files
 *.DS_Store

@@ -10,10 +10,10 @@ n_bins, min_support, min_bin = 5, 20, 500
 n_classes = int(max(max(d['y'].max(), d['pred'].max()) for d in data.values())) + 1
 edges = np.quantile(np.concatenate([d['gdd_anom'] for d in data.values()]),
                     np.linspace(0, 1, n_bins + 1))
-
+edges = np.linspace(0.13, 0.53, n_bins + 1)
 cms = np.zeros((len(data), n_bins, n_classes, n_classes), dtype=int)
 for s, d in enumerate(data.values()):
-    b = np.digitize(d['gdd_anom'], edges[1:-1])
+    b = np.digitize(d['gdd_anom'], edges) - 1
     for i in range(n_bins):
         m = b == i
         if m.any():
