@@ -124,8 +124,6 @@ def build_input(batch, device, use_time_pe, use_thermal_pe):
         
     y = batch['label'][keep]
     anom = batch['anom'][keep]
-    if anom.ndim == 1:
-        anom = anom.unsqueeze(1)
     padding = ~mask[keep]
 
     return x.to(device), y.to(device), anom.to(device), padding.to(device)
