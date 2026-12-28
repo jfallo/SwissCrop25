@@ -102,13 +102,13 @@ class ParcelDataset(Dataset):
             p_n_pxs = p['n_px'].to_numpy(dtype= np.int64)
             p_cell_idxs = p['cell_idx'].to_numpy(dtype= np.int64)
             p_labels = p['label'].to_numpy(dtype= np.int64)
-
-            anom_path = os.path.join(y_dir, f'{anom_var}_anom.npy')
-            assert os.path.exists(anom_path)
-
-            anom = np.load(anom_path, mmap_mode= 'r')
-            p_anoms = np.asarray(anom, dtype= np.float32) if 'seasonal' in anom_var else np.asarray(anom.mean(axis= 1), dtype= np.float32)
-            p_anoms = p_anoms[p_cell_idxs]
+            p_anoms = {}
+            for name in ('temp', 'gdd', 'gdd_seasonal'):
+                anom_path = os.path.join(y_dir, f'{name}_anom.npy')
+                assert os.path.exists(anom_path), f"{name} anomaly not in cached data."
+                anom = np.load(anom_path, mmap_mode= 'r')
+                anom = anom if 'seasonal' in name else anom.mean(axis= 1)
+                p_anoms[name] = np.asarray(anom, dtype= np.float32)[p_cell_idxs]
 
             # store year
             self.y_data.append({
@@ -265,7 +265,6 @@ class ParcelDataset(Dataset):
         if self.temp_var == 'cgdd_seasonal':
             cgdd_seasonal = data['cl_table'][cell_idx, d_idx, self.temp_var_loc]
         band_vals  = data['band_vals'][start:end][:, self.band_locs]
-        anom   = y_parcels['anoms'][p_idx]
         
         # filter observations
         valid = self._check_obs_valid(clear_frac, n_clear_px)
@@ -302,6 +301,8 @@ class ParcelDataset(Dataset):
         mask = np.zeros(T, dtype= bool)
         mask[loc] = True
 
+        anoms = {key: torch.tensor(val[p_idx], dtype= torch.float32) for key, val in y_parcels['anoms'].items()}
+
         item = {
             'year_idx': y_idx,
             'parcel_id': y_parcels['ids'][p_idx],
@@ -310,7 +311,8 @@ class ParcelDataset(Dataset):
             'doy': torch.from_numpy(res_doy),
             'cgdd': torch.from_numpy(res_cgdd),
             'band_vals': torch.from_numpy(res_band_vals),
-            'anom': torch.tensor(anom, dtype= torch.float32),
+            'anom': anoms[self.anom_var],
+            'anoms': anoms,
             'mask': torch.from_numpy(mask)
         }
 
