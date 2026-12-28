@@ -14,7 +14,9 @@ def rank_N_contrast(f, g, batch_size, tau):
     f = F.normalize(f, dim= 1)
     logits = f @ f.T / tau
 
-    dists = (g[:, None] - g[None, :]).abs().masked_fill(torch.eye(N, dtype= torch.bool, device= f.device), -1.0)
+    g = g.reshape(N, -1).float()
+    dists = torch.cdist(g, g, p= 1)
+    dists = dists.masked_fill(torch.eye(N, dtype= torch.bool, device= f.device), -1.0)
     dists_sorted, order = dists.sort(dim= 1)
     logits_sorted = logits.gather(1, order)
 
