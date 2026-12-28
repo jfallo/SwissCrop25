@@ -28,4 +28,5 @@ apptainer exec --nv conda.sif python src/train_supervised.py \
     --num_workers $((SLURM_CPUS_PER_TASK - 1)) \
     $FLAGS \
     --use_class_balance_loss \
+    --save_res \
     --wandb_mode offline

@@ -1,6 +1,7 @@
 import argparse
 import os, json
 import time, math, random
+from collections import defaultdict
 
 import numpy as np
 import torch
@@ -85,6 +86,7 @@ parser.add_argument('--rdm_seed', type= int, default= 6666)
 parser.add_argument('--seed', type= int, default= None)
 parser.add_argument('--device', type= str, default= 'cuda')
 parser.add_argument('--display_steps', type= int, default= 500)
+parser.add_argument('--save_res', action= 'store_true')
 parser.add_argument('--eval_only', action= 'store_true', 
                     help= "Skip training.")
 
@@ -123,12 +125,14 @@ def build_input(batch, device, use_time_pe, use_thermal_pe):
 
 
 @torch.no_grad()
-def evaluate(model, loader, class_weights, args, device, n_classes):
+def evaluate(model, loader, class_weights, args, device, n_classes, save_path= None):
     model.eval()
 
     confusion_matrix    = torch.zeros(n_classes**2, dtype= torch.float64, device= device)
     confusion_matrix_px = torch.zeros(n_classes**2, dtype= torch.float64, device= device)
-        
+
+    out = defaultdict(list)
+
     loss, denom = torch.zeros((), device= device), torch.zeros((), device= device)
     for batch in loader:
         x, y, padding = build_input(batch, device, args.use_time_pe, args.use_thermal_pe)
@@ -146,6 +150,17 @@ def evaluate(model, loader, class_weights, args, device, n_classes):
         
         confusion_matrix    += torch.bincount(idxs, minlength= n_classes**2)
         confusion_matrix_px += torch.bincount(idxs, weights= n_px, minlength= n_classes**2)
+
+        if save_path is not None:
+            keep = batch['mask'].any(dim= 1)
+            out['parcel_id'].append(np.array(batch['parcel_id'])[keep.numpy()])
+            out['y'].append(y.cpu().numpy())
+            out['pred'].append(preds.cpu().numpy())
+            for name, anom in batch['anoms'].items():
+                out[f'{name}_anom'].append(anom[keep].cpu().numpy())
+
+    if save_path is not None:
+        np.savez(save_path, **{key: np.concatenate(val) for key, val in out.items()})
 
     confusion_matrix, confusion_matrix_px = (m.view(n_classes, n_classes).cpu().numpy() 
                                              for m in (confusion_matrix, confusion_matrix_px))
@@ -356,9 +371,13 @@ def main():
 
     final_path = best_path if os.path.exists(best_path) else latest_path
     _, best_eval, best_epoch = load_final(final_path, model, device)
+
+    if args.save_res:
+        evaluate(model, val_loader, class_weights, args, device, n_classes, save_path= os.path.join(args.res_dir, 'val_res.npz'))
+    save_path = os.path.join(args.res_dir, 'test_res.npz') if args.save_res else None
     
     res = {'history': history, 'best_epoch': best_epoch, 'best_eval': best_eval}
-    res['eval'], confusion_matrix, confusion_matrix_px = evaluate(model, test_loader, class_weights, args, device, n_classes)
+    res['eval'], confusion_matrix, confusion_matrix_px = evaluate(model, test_loader, class_weights, args, device, n_classes, save_path)
     np.save(os.path.join(args.res_dir, 'confusion_matrix.npy'),    confusion_matrix)
     np.save(os.path.join(args.res_dir, 'confusion_matrix_px.npy'), confusion_matrix_px)
     print('final model, target: ' + format_res(res['eval']), flush= True)
