@@ -47,7 +47,8 @@ parser.add_argument('--test_year', type= int, default= 2024)
 parser.add_argument('--acq_type', type= str, default= 'clear', choices= ['clear', 'all'])
 parser.add_argument('--bands', type= str, nargs= '+', 
                     default= ['B02', 'B03', 'B04', 'B05', 'B06', 'B07', 'B08', 'B8A', 'B11', 'B12'])
-parser.add_argument('--temp_var', type= str, default= 'cgdd', choices= ['cgdd', 'cgdd_seasonal'])
+parser.add_argument('--temp_var', type= str, default= 'cgdd', choices= ['TabsD', 'cgdd', 'cgdd_seasonal'])
+parser.add_argument('--anom_var', type= str, default= 'gdd',  choices= ['temp',  'gdd',  'gdd_seasonal'])
 parser.add_argument('--min_px', type= int, default= 1)
 parser.add_argument('--min_purity', type= float, default= 0.9)
 parser.add_argument('--drop_overlay', action= 'store_true')
@@ -122,10 +123,12 @@ def build_input(batch, device, use_time_pe, use_thermal_pe):
         x = band_vals[:, :, None, None, :]
         
     y = batch['label'][keep]
-    gdd_anom = batch['gdd_anom'][keep]
+    anom = batch['anom'][keep]
+    if anom.ndim == 1:
+        anom = anom.unsqueeze(1)
     padding = ~mask[keep]
 
-    return x.to(device), y.to(device), gdd_anom.to(device), padding.to(device)
+    return x.to(device), y.to(device), anom.to(device), padding.to(device)
 
 
 @torch.no_grad()
@@ -184,7 +187,7 @@ def iterate(model, optimizer, scheduler, loader, target_iter, class_weights, arg
             alpha = dann_alpha(p)
             model.grl.set_alpha(alpha)
 
-        x_s, y_s, gdd_anom_s, padding_s = build_input(batch, device, args.use_time_pe, args.use_thermal_pe)
+        x_s, y_s, anom_s, padding_s = build_input(batch, device, args.use_time_pe, args.use_thermal_pe)
         if x_s is not None:
             logits, f_s = model(x_s, padding_s)
             ce = F.cross_entropy(logits, y_s, weight= class_weights)
@@ -195,13 +198,13 @@ def iterate(model, optimizer, scheduler, loader, target_iter, class_weights, arg
                 batch_t = next(target_iter)
                 wait_time += time.time() - load_time
                 
-                x_t, _, gdd_anom_t, padding_t = build_input(batch_t, device, args.use_time_pe, args.use_thermal_pe)
+                x_t, _, anom_t, padding_t = build_input(batch_t, device, args.use_time_pe, args.use_thermal_pe)
                 if x_t is not None:
                     _, f_t = model(x_t, padding_t)
-                    f, gdd_anom = torch.cat([f_s, f_t]), torch.cat([gdd_anom_s, gdd_anom_t])
+                    f, anom = torch.cat([f_s, f_t]), torch.cat([anom_s, anom_t])
 
                     tokens = torch.randperm(n_classes, device= device)[:args.n_tokens]
-                    rnc = torch.stack([rank_N_contrast(f[:, k], gdd_anom, args.minibatch_size, args.tau)
+                    rnc = torch.stack([rank_N_contrast(f[:, k], anom, args.minibatch_size, args.tau)
                                        for k in tokens]).mean()
                         
             loss = (ce + rnc) / args.accumulate_steps
@@ -271,6 +274,7 @@ def main():
     dataset_config = dict(acq_type= args.acq_type,
                           bands= tuple(args.bands),
                           temp_var= args.temp_var,
+                          anom_var= args.anom_var,
                           min_px= args.min_px,
                           drop_overlay= args.drop_overlay,
                           drop_invalid= not args.keep_invalid,

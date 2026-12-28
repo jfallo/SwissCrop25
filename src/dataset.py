@@ -12,7 +12,7 @@ class ParcelDataset(Dataset):
         self,
         cache_dir, years, 
         acq_type= 'clear', bands= ('B02', 'B03', 'B04', 'B05', 'B06', 'B07', 'B08', 'B8A', 'B11', 'B12'), 
-        temp_var= 'cgdd',
+        temp_var= 'cgdd', anom_var= 'gdd',
         doy_stats= None, cgdd_stats= None, band_stats= None,
         min_px= 1, min_purity= 0.0, drop_overlay= False, drop_invalid= True,
         min_clear_frac= 0.0,
@@ -27,6 +27,7 @@ class ParcelDataset(Dataset):
         self.acq_type             = acq_type
         self.bands                = bands
         self.temp_var             = temp_var
+        self.anom_var             = anom_var
         self.doy_stats            = doy_stats
         self.cgdd_stats           = cgdd_stats
         self.band_stats           = band_stats
@@ -102,9 +103,12 @@ class ParcelDataset(Dataset):
             p_cell_idxs = p['cell_idx'].to_numpy(dtype= np.int64)
             p_labels = p['label'].to_numpy(dtype= np.int64)
 
-            gdd_anom = np.load(os.path.join(y_dir, 'gdd_anom.npy'), mmap_mode= 'r')
-            cell_avg_gdd_anom = np.asarray(gdd_anom.mean(axis= 1), dtype= np.float32)
-            p_gdd_anoms = cell_avg_gdd_anom[p_cell_idxs]
+            anom_path = os.path.join(y_dir, f'{anom_var}_anom.npy')
+            assert os.path.exists(anom_path)
+
+            anom = np.load(anom_path, mmap_mode= 'r')
+            p_anoms = np.asarray(anom, dtype= np.float32) if 'seasonal' in anom_var else np.asarray(anom.mean(axis= 1), dtype= np.float32)
+            p_anoms = p_anoms[p_cell_idxs]
 
             # store year
             self.y_data.append({
@@ -117,7 +121,7 @@ class ParcelDataset(Dataset):
                     'cell_idxs': p_cell_idxs,
                     'labels': p_labels,
                     'obs_starts': p_obs_starts,
-                    'gdd_anoms': p_gdd_anoms
+                    'anoms': p_anoms
                 }
             })
 
@@ -213,7 +217,7 @@ class ParcelDataset(Dataset):
         """K equal-width bins over the parcel's own CGDD range, choosing the clearest observation per bin."""
         K = self.max_seq_len
         finite = cgdd[np.isfinite(cgdd)]
-        lo, hi = 0.0, finite.max()
+        lo, hi = finite.min(), finite.max()
         if hi > lo:
             bins = np.minimum(((cgdd[idx] - lo) / (hi - lo) * K).astype(np.int64), K - 1)
         else:
@@ -261,7 +265,7 @@ class ParcelDataset(Dataset):
         if self.temp_var == 'cgdd_seasonal':
             cgdd_seasonal = data['cl_table'][cell_idx, d_idx, self.temp_var_loc]
         band_vals  = data['band_vals'][start:end][:, self.band_locs]
-        gdd_anom   = y_parcels['gdd_anoms'][p_idx]
+        anom   = y_parcels['anoms'][p_idx]
         
         # filter observations
         valid = self._check_obs_valid(clear_frac, n_clear_px)
@@ -306,7 +310,7 @@ class ParcelDataset(Dataset):
             'doy': torch.from_numpy(res_doy),
             'cgdd': torch.from_numpy(res_cgdd),
             'band_vals': torch.from_numpy(res_band_vals),
-            'gdd_anom': torch.tensor(gdd_anom, dtype= torch.float32),
+            'anom': torch.tensor(anom, dtype= torch.float32),
             'mask': torch.from_numpy(mask)
         }
 

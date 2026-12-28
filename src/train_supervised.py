@@ -44,7 +44,8 @@ parser.add_argument('--test_year', type= int, default= 2024)
 parser.add_argument('--acq_type', type= str, default= 'clear', choices= ['clear', 'all'])
 parser.add_argument('--bands', type= str, nargs= '+', 
                     default= ['B02', 'B03', 'B04', 'B05', 'B06', 'B07', 'B08', 'B8A', 'B11', 'B12'])
-parser.add_argument('--temp_var', type= str, default= 'cgdd', choices= ['cgdd', 'cgdd_seasonal'])
+parser.add_argument('--temp_var', type= str, default= 'cgdd', choices= ['TabsD', 'cgdd', 'cgdd_seasonal'])
+parser.add_argument('--anom_var', type= str, default= 'gdd',  choices= ['temp',  'gdd',  'gdd_seasonal'])
 parser.add_argument('--min_px', type= int, default= 1)
 parser.add_argument('--min_purity', type= float, default= 0.9)
 parser.add_argument('--drop_overlay', action= 'store_true')
@@ -232,6 +233,7 @@ def main():
     dataset_config = dict(acq_type= args.acq_type,
                           bands= tuple(args.bands),
                           temp_var= args.temp_var,
+                          anom_var= args.anom_var,
                           min_px= args.min_px,
                           drop_overlay= args.drop_overlay,
                           drop_invalid= not args.keep_invalid,
