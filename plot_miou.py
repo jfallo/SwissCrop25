@@ -5,6 +5,7 @@ import matplotlib.pyplot as plt
 from sklearn.metrics import confusion_matrix
 
 root = Path('storage/baseline/cgdd_t3s')
+anom_var = 'gdd_anom'
 files = {'2023 (val)': 'val_res.npz', '2024 (test)': 'test_res.npz'}
 seed_dirs = sorted(p for p in root.glob('seed*') if all((p / f).exists() for f in files.values()))
 assert seed_dirs, f'No seed*/ results found in {root}'
@@ -13,19 +14,19 @@ runs = [{k: dict(np.load(d / f)) for k, f in files.items()} for d in seed_dirs]
 # seeds must be scored on the same parcels, in the same order
 for run in runs:
     for k in files:
-        assert not np.isnan(run[k]['gdd_anom']).any(), f'NaN anomaly in {k}'
+        assert not np.isnan(run[k][anom_var]).any(), f'NaN anomaly in {k}'
         assert np.array_equal(run[k]['y'], runs[0][k]['y']), f'Labels differ between seeds in {k}'
-        assert np.allclose(run[k]['gdd_anom'], runs[0][k]['gdd_anom']), f'Anomalies differ between seeds in {k}'
+        assert np.allclose(run[k][anom_var], runs[0][k][anom_var]), f'Anomalies differ between seeds in {k}'
 
 n_bins, min_support, min_bin = 5, 20, 500
 n_classes = int(max(max(d['y'].max(), d['pred'].max()) for run in runs for d in run.values())) + 1
-edges = np.quantile(np.concatenate([d['gdd_anom'] for d in runs[0].values()]),
+edges = np.quantile(np.concatenate([d[anom_var] for d in runs[0].values()]),
                     np.linspace(0, 1, n_bins + 1))
 
 cms = np.zeros((len(runs), len(files), n_bins, n_classes, n_classes), dtype=np.int64)
 for r, run in enumerate(runs):
     for s, d in enumerate(run.values()):
-        b = np.digitize(d['gdd_anom'], edges[1:-1])
+        b = np.digitize(d[anom_var], edges[1:-1])
         for i in range(n_bins):
             m = b == i
             if m.any():
@@ -63,11 +64,11 @@ for ax, (title, values) in zip(axes, miou.items()):
         ax.bar_label(bars, labels=[f'n={c}' for c in n[s]], label_type='center', rotation=90, fontsize=7)
     ax.set_title(title)
     ax.set_xticks(pos, [f'{lo:.2f} to {hi:.2f}' for lo, hi in zip(edges[:-1], edges[1:])], rotation=30, ha='right')
-    ax.set_xlabel('GDD anomaly (degree-days per day)')
+    ax.set_xlabel(f'{anom_var} (degree-days per day)')
 axes[0].set_ylabel(f'mIoU over {keep.sum()} shared classes')
 axes[0].legend()
 fig.tight_layout()
-fig.savefig('miou_by_gdd_anom.png', dpi=200)
+fig.savefig(f'miou_by_{anom_var}.png', dpi=200)
 
 print(f'seeds ({len(runs)}): {[d.name for d in seed_dirs]}')
 print(f'bin edges: {np.round(edges, 4)}')
@@ -76,8 +77,8 @@ print(f'dropped classes: {np.where(~keep)[0].tolist()}')
 
 for s, name in enumerate(files):
     d = runs[0][name]
-    print(f"\n{name}: {len(d['y'])} parcels, anomaly mean {d['gdd_anom'].mean():.4f}, "
-          f"min {d['gdd_anom'].min():.4f}, max {d['gdd_anom'].max():.4f}")
+    print(f"\n{name}: {len(d['y'])} parcels, anomaly mean {d[anom_var].mean():.4f}, "
+          f"min {d[anom_var].min():.4f}, max {d[anom_var].max():.4f}")
     for i in range(n_bins):
         stats = '  '.join(f'{k}: {v[:, s, i].mean():.4f} +/- {v[:, s, i].std(ddof=ddof):.4f}' for k, v in miou.items())
         print(f'  [{edges[i]:+.3f}, {edges[i+1]:+.3f}]  n={n[s, i]:>7}  mIoU {stats}')
