@@ -249,6 +249,9 @@ class ParcelDataset(Dataset):
         y_idx = int(self._g_y[j])
         p_idx = int(self._g_p[j])
 
+        year = self.years[y_idx]
+        last_winter_day = (pd.Timestamp(f'{year}-03-01') - pd.Timestamp(f'{year-1}-09-01')).days - 1
+
         y_parcels = self.y_data[y_idx]['p']
         data = self._open(y_idx)
 
@@ -261,7 +264,7 @@ class ParcelDataset(Dataset):
         n_clear_px = data['n_clear_px'][start:end]
         clear_frac = n_clear_px / np.maximum(n_px, 1)
         doy        = d_idx
-        cgdd       = data['cl_table'][cell_idx, d_idx, self.cgdd_loc]
+        cgdd       = data['cl_table'][cell_idx, d_idx, self.cgdd_loc] - data['cl_table'][cell_idx, last_winter_day, self.cgdd_loc]
         if self.temp_var == 'cgdd_seasonal':
             cgdd_seasonal = data['cl_table'][cell_idx, d_idx, self.temp_var_loc]
         band_vals  = data['band_vals'][start:end][:, self.band_locs]
